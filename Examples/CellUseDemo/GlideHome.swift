@@ -1,6 +1,7 @@
 import SwiftUI
 import SafariServices
 import UniformTypeIdentifiers
+import NetworkExtension
 import PhoneProbeCore
 
 private struct ApprovalPage: Identifiable {
