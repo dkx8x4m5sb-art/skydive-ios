@@ -418,3 +418,16 @@
 "stopped" = "已停止";
 "unreadable" = "无法读取";
 "unsupported" = "不支持";
+"Connection mode" = "连接方式";
+"Local VPN" = "本地 VPN";
+"Wi-Fi Direct" = "Wi-Fi 直连";
+"Local VPN status" = "本地 VPN 状态";
+"Disconnect local VPN" = "断开本地 VPN";
+"Connected (VPN in use)" = "已连接（占用系统 VPN）";
+"Disconnecting…" = "正在断开…";
+"Not connected" = "未连接";
+"Wi-Fi Direct does not use the system VPN and can coexist with another VPN. Wi-Fi must stay on." = "Wi-Fi 直连不使用系统 VPN，可与其他 VPN 共存，但必须保持 Wi-Fi 连接。";
+"The local VPN is used only for pairing and live sessions. It disconnects when a session ends so another VPN can use the slot. iOS allows only one VPN at a time." = "本地 VPN 仅在配对和实时会话期间使用，会话结束时会自动断开，让其他 VPN 使用该槽位。iOS 同时只允许一个 VPN。";
+"Wi-Fi direct" = "Wi-Fi 直连";
+"Keeps Wi-Fi on and allows Local Network. Skydive does not create or use a VPN." = "请保持 Wi-Fi 连接并允许“本地网络”。Skydive 不会创建或使用 VPN。";
+"Wi-Fi 直连模式：不占用 VPN，需要保持 Wi-Fi 连接。" = "Wi-Fi 直连模式：不占用 VPN，需要保持 Wi-Fi 连接。";

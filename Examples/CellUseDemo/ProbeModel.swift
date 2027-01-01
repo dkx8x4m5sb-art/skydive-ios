@@ -310,11 +310,39 @@ final class ProbeModel {
         })
     }
 
+    var usesDirectRoute: Bool { routeMode == .direct }
+
     func prepare() async {
         guard !initialized else { return }
-        routeMode = .localVPN
-        vpnPeer = TunnelConfiguration.standard.deviceAddress
+        let savedMode = UserDefaults.standard.string(forKey: "probe.routeMode")
+            .flatMap(ConnectionRoute.Mode.init(rawValue:))
+        routeMode = savedMode == .direct ? .direct : .localVPN
+        vpnPeer = routeMode == .direct ? "" : TunnelConfiguration.standard.deviceAddress
         await configureClient()
+    }
+
+    /// Switches between the local loopback VPN and Wi-Fi direct routing.
+    /// Both modes still require Local Network permission; direct mode never
+    /// creates a VPN configuration, so another VPN can stay connected.
+    func setRouteMode(_ mode: ConnectionRoute.Mode) async {
+        guard mode != routeMode, !pairing, !connecting, !closing, !applyingRoute else { return }
+        if hasSession { await stop() }
+        routeMode = mode
+        vpnPeer = mode == .direct ? "" : TunnelConfiguration.standard.deviceAddress
+        UserDefaults.standard.set(routeMode.rawValue, forKey: "probe.routeMode")
+        UserDefaults.standard.set(vpnPeer, forKey: "probe.vpnPeer")
+        await applyRoute()
+    }
+
+    /// Stops a pre-warmed session and releases the local VPN while the user
+    /// is not in a live session. Safe to call repeatedly.
+    func releaseIdleTransport() async {
+        guard !pairing, !connecting, !closing, !applyingRoute else { return }
+        if hasSession || localConnection.status == .connected || localConnection.status == .connecting || localConnection.status == .reasserting {
+            await stop()
+        } else if routeMode == .localVPN {
+            localConnection.disconnect()
+        }
     }
 
     private func configureClient() async {
@@ -339,7 +367,9 @@ final class ProbeModel {
                 diagnostics: diagnostics.recorder, pairingPersistence: persistence)
             devices = try await client!.pairedDevices()
             initialized = true
-            message = "Keep LocalDevVPN enabled. Your saved pairing will be verified through the selected route."
+            message = routeMode == .direct
+                ? "Wi-Fi 直连模式：不占用 VPN，需要保持 Wi-Fi 连接。"
+                : "Keep LocalDevVPN enabled. Your saved pairing will be verified through the selected route."
             await refreshRouteDiagnostics()
             startDiscovery()
         } catch {
@@ -356,6 +386,7 @@ final class ProbeModel {
         applyingRoute = true
         defer { applyingRoute = false }
         await availability.stop()
+        if routeMode == .direct { localConnection.disconnect() }
         client = nil
         initialized = false
         discoveryStarts = 0
@@ -379,7 +410,7 @@ final class ProbeModel {
             routeMessage = "Verification failed: \(event.code ?? "unknown") at \(event.stage ?? "unknown")."
         } else {
             switch snapshot.path {
-            case .direct: routeMessage = "Direct Wi-Fi route selected for comparison."
+            case .direct: routeMessage = "Wi-Fi 直连模式：不占用 VPN，需要保持 Wi-Fi 连接。"
             case .tunnel: routeMessage = "VPN route detected. Waiting for pair verification…"
             case .localAddress: routeMessage = "That is an interface address. Use LocalDevVPN’s Device IP, not Tunnel IP."
             case .otherInterface: routeMessage = "Traffic is not using the VPN. Enable LocalDevVPN and check Device IP."
@@ -751,6 +782,7 @@ final class ProbeModel {
         clearPairingNotification()
         evidence.finish(generation: generation, cancelled: true)
         await closeSession(generation: generation)
+        if routeMode == .localVPN, !hasSession { localConnection.disconnect() }
         message = "Stopped. Saved evidence describes only the stages actually observed."
     }
 
@@ -914,6 +946,9 @@ final class ProbeModel {
         if evidence.generation == generation {
             evidence.finish(generation: generation, cancelled: false)
             closing = false
+            // Do not keep the loopback VPN occupied while idle. The next
+            // explicit Start reconnects it through restorePhone().
+            if routeMode == .localVPN { localConnection.disconnect() }
         }
     }
 

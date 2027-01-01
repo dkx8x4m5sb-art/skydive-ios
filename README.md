@@ -17,10 +17,14 @@
 Skydive lets you talk to your iPhone across apps. It shares the screen and microphone with OpenAI, then translates the assistant’s commands into taps, swipes, typing, and Home presses. Once you’ve installed and paired the app, you can unplug the Mac.
 
 > [!NOTE]
-> **Unofficial iOS client · v0.30.0 · Build 76**<br>
+> **Unofficial iOS client · v0.30.1 · Build 77**<br>
 > This independent project has no affiliation with or endorsement from OpenAI or Apple. It requires a ChatGPT account with Skydive access. The connection is experimental, and service changes can break sign-in or live sessions.
 
 The app is localized in **English** and **Simplified Chinese (简体中文)**. Its interface follows the language chosen for the iPhone in iOS Settings; there is no separate in-app language switch.
+
+### VPN and Wi-Fi
+
+Skydive needs a same-device loopback route to reach the iPhone’s developer services. By default it uses a local VPN configuration only while pairing or during a live session, then disconnects when the session ends or the app becomes idle so another VPN can use iOS’s single VPN slot. **Settings → Connection mode** also offers **Wi-Fi Direct**, which does not create a VPN configuration and can coexist with another VPN; it still requires Wi-Fi. Local-network pairing cannot be used over cellular only on iOS, so Wi-Fi remains required.
 
 ## First session
 

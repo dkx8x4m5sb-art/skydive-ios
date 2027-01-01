@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.1
+
+- Add Simplified Chinese localization for the app, Dynamic Island extension, permission prompts and shortcuts.
+- Add a Connection mode setting: local loopback VPN or Wi-Fi Direct without a VPN.
+- Release the local VPN automatically when a session ends or the app becomes idle, plus a manual disconnect control.
+
 ## 0.1.0-alpha.2
 
 - Optional `CellUseTunnel` SwiftPM product with an embedded packet-tunnel provider

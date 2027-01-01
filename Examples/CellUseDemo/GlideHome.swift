@@ -1,6 +1,7 @@
 import SwiftUI
 import SafariServices
 import UniformTypeIdentifiers
+import PhoneProbeCore
 
 private struct ApprovalPage: Identifiable {
     let url: URL
@@ -279,11 +280,19 @@ struct GlideHome: View {
                     }
             }.presentationDetents([.medium,.large])
         }
-        .sheet(isPresented:$settings) {
+        .sheet(isPresented:$settings, onDismiss: {
+            if !live.active, reconnect == nil {
+                Task { await model.releaseIdleTransport() }
+            }
+        }) {
             SkydiveSettings(model:model,account:account,diagnostics:live.diagnostics)
                 .onDisappear { if !account.signedIn { problem = "" } }
         }
-        .sheet(isPresented:$setup) {
+        .sheet(isPresented:$setup, onDismiss: {
+            if !live.active, reconnect == nil {
+                Task { await model.releaseIdleTransport() }
+            }
+        }) {
             NavigationStack {
                 PhoneSetup(model:model)
             }
@@ -323,7 +332,13 @@ struct GlideHome: View {
         }
         .onChange(of:SkydiveLaunch.shared.pending,initial:true) { _,_ in handleShortcut() }
         .onChange(of:phase) { _, phase in
-            if phase == .background { reconnect?.cancel(); live.background(true) }
+            if phase == .background {
+                reconnect?.cancel()
+                live.background(true)
+                if !live.active, reconnect == nil, !account.busy, !setup, !authorize, !share {
+                    Task { await model.releaseIdleTransport() }
+                }
+            }
             if phase == .active { account.restoreIfNeeded(); live.background(false) }
             model.sceneChanged(isBackground:phase == .background, streamingAudio:live.streaming)
             if phase == .active { handleShortcut() }
@@ -342,6 +357,15 @@ private struct SkydiveSettings: View {
     @State private var checkingPhone = false
     @State private var screenCheck = ""
     @State private var confirmSignOut = false
+
+    private var localVPNStatusText: String {
+        switch model.localConnection.status {
+        case .connected: L10n("Connected (VPN in use)")
+        case .connecting, .reasserting: L10n("Connecting…")
+        case .disconnecting: L10n("Disconnecting…")
+        default: L10n("Not connected")
+        }
+    }
 
     private func runPhoneCheck() async {
         defer { checkingPhone = false }
@@ -365,6 +389,29 @@ private struct SkydiveSettings: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("Connection mode", selection: Binding(get: { model.routeMode }, set: { mode in
+                        Task { await model.setRouteMode(mode) }
+                    })) {
+                        Text("Local VPN").tag(ConnectionRoute.Mode.localVPN)
+                        Text("Wi-Fi Direct").tag(ConnectionRoute.Mode.direct)
+                    }.pickerStyle(.inline)
+                    if model.routeMode == .localVPN {
+                        LabeledContent("Local VPN status", value: localVPNStatusText)
+                        if model.localConnection.status != .disconnected && model.localConnection.status != .invalid {
+                            Button("Disconnect local VPN", role: .destructive) {
+                                Task { await model.releaseIdleTransport() }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Connection mode")
+                } footer: {
+                    Text(model.routeMode == .direct
+                        ? "Wi-Fi Direct does not use the system VPN and can coexist with another VPN. Wi-Fi must stay on."
+                        : "The local VPN is used only for pairing and live sessions. It disconnects when a session ends so another VPN can use the slot. iOS allows only one VPN at a time.")
+                }
+                .disabled(model.pairing || model.connecting || model.closing || model.applyingRoute)
                 Section {
                     Button { destination = .phone } label: {
                         Label("Phone control",systemImage:"iphone")
@@ -441,7 +488,9 @@ private struct SkydiveSettings: View {
             .task(id:checkingPhone) { if checkingPhone { await runPhoneCheck() } }
             .navigationTitle("Settings")
             .toolbar { Button("Done") { dismiss() }.disabled(checkingPhone) }
-            .sheet(item:$destination) { item in
+            .sheet(item:$destination, onDismiss: {
+                Task { await model.releaseIdleTransport() }
+            }) { item in
                 switch item {
                 case .phone: NavigationStack { PhoneSetup(model:model) }
                 case .usage: RunDetails(diagnostics:diagnostics,account:account)

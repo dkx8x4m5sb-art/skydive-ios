@@ -16,7 +16,7 @@ enum GlideReconnectError: Error {
     // Called only following an explicit Start. Never start pairing here.
     func restorePhone() async throws {
         try Task.checkCancellation()
-        if readyToStream { return }
+        if hasSession, readyToStream { return }
         guard agentRun?.active != true, !pairing else { throw GlideReconnectError.busy }
         // Allow a returning foreground session to deliver its next frame.
         for _ in 0..<10 where closing || hasSession || connecting {
@@ -27,8 +27,14 @@ enum GlideReconnectError: Error {
         // Stop already closed the transport. Keep the idle paired client.
         if hasSession || connecting || discoveryActive { await stop() }
         try Task.checkCancellation()
-        do { try await localConnection.connect(displayName:"Skydive") }
-        catch { try Task.checkCancellation(); throw GlideReconnectError.tunnel }
+        if routeMode == .localVPN {
+            do { try await localConnection.connect(displayName:"Skydive") }
+            catch { try Task.checkCancellation(); throw GlideReconnectError.tunnel }
+        } else {
+            // Direct routing uses the Bonjour-resolved Wi-Fi endpoint and
+            // must not touch the system's single VPN slot.
+            localConnection.disconnect()
+        }
         try Task.checkCancellation()
         await prepare()
         try Task.checkCancellation()
