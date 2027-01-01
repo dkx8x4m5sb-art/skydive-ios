@@ -2,8 +2,9 @@ import Foundation
 import Testing
 @testable import CellUse
 
-private func screen(_ runner: PhoneActionRunner, _ at: Double, width: Int = 1206, portrait: Bool = true) -> PhoneFrame {
-    PhoneFrame(runID: runner.snapshot.runID, width: width, height: 2622, capturedAt: at, portrait: portrait)
+private func screen(_ runner: PhoneActionRunner, _ at: Double, width: Int = 1206,
+                    height: Int = 2622, portrait: Bool = true) -> PhoneFrame {
+    PhoneFrame(runID: runner.snapshot.runID, width: width, height: height, capturedAt: at, portrait: portrait)
 }
 private func ready(configuration: PhoneActionRunner.Configuration = .init()) -> (PhoneActionRunner, PhoneFrame) {
     var runner = PhoneActionRunner(configuration: configuration)
@@ -136,17 +137,20 @@ func deliveryFailureOrTimeoutNeverRetries(timeout: Bool) throws {
     #expect(runner.snapshot.taps.count == 1)
 }
 
-@Test func framesMustBeFreshDistinctReadyPortraitAndAfterAcceptance() throws {
+@Test func framesMustBeFreshDistinctReadyAndCompatible() throws {
     var (runner, frame) = ready()
     let proposed = runner.resolve(reply(frame, .tap(x: 0.2, y: 0.6)), now: 4.8)
     let command = try #require(proposed)
     runner.acknowledge(command: command.id, accepted: true, now: 5)
     let tooEarly = runner.offer(screen(runner, 5.9), inputReady: true, now: 6)
     let stale = runner.offer(screen(runner, 6), inputReady: true, now: 8.1)
-    let rotated = runner.offer(screen(runner, 8.2, portrait: false), inputReady: true, now: 8.2)
+    // A landscape-flagged frame with unchanged dimensions is legal.
+    let landscape = runner.offer(screen(runner, 8.2, portrait: false), inputReady: true, now: 8.2)
+    #expect(!landscape && runner.active && runner.snapshot.stopReason == nil)
+    #expect(runner.snapshot.consecutiveFrames == 1)
     let future = runner.offer(screen(runner, 9), inputReady: true, now: 8.3)
     let notReady = runner.offer(screen(runner, 8.3), inputReady: false, now: 8.3)
-    #expect(!tooEarly && !stale && !rotated && !future && !notReady)
+    #expect(!tooEarly && !stale && !future && !notReady)
     _ = runner.offer(screen(runner, 8.4), inputReady: true, now: 8.4)
     let duplicate = runner.offer(screen(runner, 8.4), inputReady: true, now: 8.5)
     #expect(!duplicate)
@@ -155,6 +159,29 @@ func deliveryFailureOrTimeoutNeverRetries(timeout: Bool) throws {
     let changedSize = runner.offer(screen(runner, 8.7, width: 2000), inputReady: true, now: 8.7)
     #expect(!changedSize)
     #expect(runner.snapshot.stopReason == "screenDimensionsChanged")
+}
+
+@Test func rotationBySwappedDimensionsResetsConsecutiveFramesWithoutStopping() throws {
+    var (runner, frame) = ready()
+    let proposed = runner.resolve(reply(frame, .tap(x: 0.2, y: 0.6)), now: 4.8)
+    let command = try #require(proposed)
+    runner.acknowledge(command: command.id, accepted: true, now: 5)
+    let rotated = runner.offer(screen(runner, 6.1, width: 2622, height: 1206, portrait: false),
+                              inputReady: true, now: 6.1)
+    #expect(!rotated && runner.active)
+    #expect(runner.snapshot.stopReason == nil)
+    #expect(runner.snapshot.consecutiveFrames == 0)
+    #expect(runner.snapshot.status == .observing)
+    let second = runner.offer(screen(runner, 7.8, width: 2622, height: 1206, portrait: false),
+                              inputReady: true, now: 7.8)
+    #expect(!second && runner.snapshot.consecutiveFrames == 1)
+    let landscapeFrame = screen(runner, 9.5, width: 2622, height: 1206, portrait: false)
+    let third = runner.offer(landscapeFrame, inputReady: true, now: 9.5)
+    #expect(third)
+    #expect(runner.snapshot.observations.count == 2)
+    let landscapeCommand = try #require(runner.resolve(reply(landscapeFrame, .tap(x: 0.25, y: 0.75)), now: 9.6))
+    #expect(landscapeCommand.orientation == .landscapeLeft)
+    #expect(landscapeCommand.imageWidth == 2622 && landscapeCommand.imageHeight == 1206)
 }
 
 @Test func decisionLimitsAndTapLimitsBoundProviderWork() throws {

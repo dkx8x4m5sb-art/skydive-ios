@@ -177,6 +177,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private var generation = UUID()
     private var device: DeviceSession?
     private var originalSize = CGSize.zero
+    private var currentOrientation: ScreenOrientation = .portrait
     @ObservationIgnored private let launcher = PairedLauncher()
     private var failedLaunches = Set<QuickLaunch>()
     private var leftApp = false
@@ -443,8 +444,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
 
     func start(_ model: ProbeModel, _ account: GlideAccount, meter: Task<AccountUsage?,Never>, tappedAt: Double) {
         guard !active, model.canArmControlDemo, let session = model.session,
-              let frame = model.latestFrame, frame.image.height > frame.image.width else {
-            message = "Connect your iPhone in portrait first."; return
+              let frame = model.latestFrame else {
+            message = "Connect your iPhone first."; return
         }
         active = true; message = "Connecting…"; device = session
         frameModel = model
@@ -453,7 +454,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         failedLaunches.removeAll()
         leftApp = false; checking = false; inputs = 0; receipts.removeAll()
         originalSize = CGSize(width:frame.image.width,height:frame.image.height)
-        cursor = GlideCursor(width:720,height:2*Int((360*originalSize.height/originalSize.width).rounded()))
+        currentOrientation = frame.metadata.orientation
+        cursor = makeCursor(for:originalSize)
         let id = generation
         feedback = NavigationFeedback()
         diagnostics.start(at:origin,tappedAt:tappedAt)
@@ -527,6 +529,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         try await pc.setLocalDescription(offer)
         for _ in 0..<150 where pc.iceGatheringState != .complete { try await Task.sleep(for:.milliseconds(20)) }
         try Task.checkCancellation()
+        if let frame = model.latestFrame { _ = valid(frame) }
         let answer = try await account.answer(pc.localDescription?.sdp ?? offer.sdp,width:cursor.width,height:cursor.height,pairedLaunchAvailable:skydive_launch_available())
         try Task.checkCancellation()
         try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:answer))
@@ -542,7 +545,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         connected = true
         resume(model)
         try Task.checkCancellation()
-        let renderer = SkydiveRenderer(width:cursor.width,height:cursor.height)
         let (signals,signal) = AsyncStream<Void>.makeStream(bufferingPolicy:.bufferingNewest(1))
         model.liveFrameSignal = signal
         // Also check for disconnection or a stalled stream without new frames.
@@ -558,6 +560,9 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             var processed = Date.distantPast
             var pacing = ScreenPacing()
             var wait = ControlWait()
+            var renderer = SkydiveRenderer(width:cursor.width,height:cursor.height)
+            var rendererWidth = cursor.width
+            var rendererHeight = cursor.height
             for await _ in signals {
                 guard !Task.isCancelled else { return }
                 let frame = model.latestFrame
@@ -571,7 +576,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     let reason: ControlIssue?
                     if quietInput { reason = .silent }
                     else if checking { reason = .safety }
-                    else if let frame, frame.metadata.orientation != .portrait { reason = .orientation }
                     else if !model.inputReady { reason = .touch }
                     else if state == .paused { reason = .screen }
                     else { reason = nil }
@@ -588,7 +592,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     return
                 case .paused:
                     // A late frame must not erase the cursor between down and up.
-                    if !model.inputReady || (frame != nil && frame?.metadata.orientation != .portrait) {
+                    if !model.inputReady {
                         cancelContact()
                         if frameTime != .distantPast {
                             transition = UUID()
@@ -612,8 +616,14 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                         && stamp.timeIntervalSince(frameTime) < 1
                     let pending = feedback.pending
                     let scroll = feedback.vertical ? pending : nil
-                    let result = await renderer.prepare(f.image,time:stamp,compareWith:compare ? frameTime : nil,
-                                                        scrollEnded:scroll,tapTarget:feedback.target,reference:frameTime)
+                    if rendererWidth != cursor.width || rendererHeight != cursor.height {
+                        renderer = SkydiveRenderer(width:cursor.width,height:cursor.height)
+                        rendererWidth = cursor.width
+                        rendererHeight = cursor.height
+                    }
+                    let activeRenderer = renderer
+                    let result = await activeRenderer.prepare(f.image,time:stamp,compareWith:compare ? frameTime : nil,
+                                                              scrollEnded:scroll,tapTarget:feedback.target,reference:frameTime)
                     guard !Task.isCancelled, before == transition, streaming,
                           leftApp == model.backgrounded, stamp > shareAfter,
                           model.inputReady, model.session?.id == device?.id,
@@ -728,9 +738,36 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         }
     }
 
+    private func makeCursor(for size: CGSize) -> GlideCursor {
+        let aspect = size.height / max(1,size.width)
+        return GlideCursor(width:720,height:max(1,2*Int((360*aspect).rounded())))
+    }
+
     private func valid(_ f: RemoteDisplayFrame) -> Bool {
-        f.metadata.orientation == .portrait && f.image.width == Int(originalSize.width) &&
-        f.image.height == Int(originalSize.height) && (0...1.5).contains(-f.metadata.receivedAt.timeIntervalSinceNow)
+        guard (0...1.5).contains(-f.metadata.receivedAt.timeIntervalSinceNow),
+              originalSize.width > 0, originalSize.height > 0 else { return false }
+        let width = f.image.width
+        let height = f.image.height
+        let orientation = f.metadata.orientation
+        guard CellUseRuntime.isPortrait(orientation) == (height >= width) else { return false }
+        let oldWidth = Int(originalSize.width)
+        let oldHeight = Int(originalSize.height)
+        let sameSize = width == oldWidth && height == oldHeight
+        let rotatedSize = width == oldHeight && height == oldWidth
+        guard sameSize || rotatedSize else { return false }
+        if !sameSize || orientation != currentOrientation {
+            currentOrientation = orientation
+            if !sameSize {
+                originalSize = CGSize(width:width,height:height)
+                cursor = makeCursor(for:originalSize)
+            } else {
+                cursor = GlideCursor(width:cursor.width,height:cursor.height)
+            }
+            cancelContact()
+            transition = UUID()
+            frameGate.signal()
+        }
+        return true
     }
 
     private func receive(_ bytes: Data, _ model: ProbeModel, arrival: Double) async throws {
@@ -855,9 +892,13 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                 } else if let events = try cursor.contact(body) {
                     issue = checking ? .safetyCheck : .inputUnavailable
                     guard !checking, leftApp, model.backgrounded, let device, model.inputReady,
-                          model.session?.id == device.id, model.latestFrame.map(valid) == true else {
+                          model.session?.id == device.id, let frame = model.latestFrame, valid(frame),
+                          transition == current else {
                         throw GlideError("Touch unavailable.")
                     }
+                    let width = frame.image.width
+                    let height = frame.image.height
+                    let orientation = frame.metadata.orientation
                     issue = .deliveryFailed
                     if !touching {
                         contactStart = began
@@ -882,8 +923,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                         }
                         try Task.checkCancellation()
                         guard transition == current, streaming, leftApp, model.backgrounded, model.inputReady,
-                              model.session?.id == device.id else { throw GlideError("Touch interrupted.") }
-                        try await device.command(CellUseRuntime.nativeCommand(event,width:Int(originalSize.width),height:Int(originalSize.height)))
+                              model.session?.id == device.id, let latest = model.latestFrame,
+                              latest.image.width == width, latest.image.height == height,
+                              latest.metadata.orientation == orientation, valid(latest) else {
+                            throw GlideError("Touch interrupted.")
+                        }
+                        try await device.command(CellUseRuntime.nativeCommand(event,width:width,height:height,orientation:orientation))
                     }
                     try Task.checkCancellation()
                     guard transition == current else { throw GlideError("Touch interrupted.") }
@@ -948,9 +993,13 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     cursor = GlideCursor(width:cursor.width,height:cursor.height)
                 } else if let action = try cursor.decode(body) {
                     issue = checking ? .safetyCheck : .inputUnavailable
-                    guard !checking, let device, frameTime > lastAction else { throw GlideError("Input unavailable.") }
+                    guard !checking, let device, frameTime > lastAction,
+                          let frame = model.latestFrame, valid(frame),
+                          transition == current else { throw GlideError("Input unavailable.") }
+                    let width = frame.image.width
+                    let height = frame.image.height
+                    let orientation = frame.metadata.orientation
                     if case let .tap(x,y) = action { tapped = true; tapPoint = CGPoint(x:x,y:y) }
-                    let size = originalSize
                     issue = .deliveryFailed
                     if case let .swipe(x,y,endX,endY,_) = action {
                         navigated = true
@@ -970,9 +1019,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     try await PhoneInputDelivery.deliver(action,settleVertical:kind != "computer.hotkey",contextIsValid:{
                         self.transition == current && self.streaming && self.leftApp && model.backgrounded && model.inputReady &&
                         model.session?.id == device.id && Date().timeIntervalSince(self.frameTime) < 1.5 &&
-                        model.latestFrame.map(self.valid) == true
+                        model.latestFrame.map { frame in
+                            frame.image.width == width && frame.image.height == height &&
+                            frame.metadata.orientation == orientation && self.valid(frame)
+                        } == true
                     },send:{ event in
-                        try await device.command(CellUseRuntime.nativeCommand(event,width:Int(size.width),height:Int(size.height)))
+                        try await device.command(CellUseRuntime.nativeCommand(event,width:width,height:height,orientation:orientation))
                     },sleep:{ delay in try await Task.sleep(for:.seconds(delay * pace)) })
                     try Task.checkCancellation()
                     inputs += 1; lastAction = Date()

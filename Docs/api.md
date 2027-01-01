@@ -23,7 +23,7 @@ struct MyAgent: PhoneAgent {
 }
 ```
 
-`PhoneObservation` contains a unique frame ID, run ID, portrait image dimensions,
+`PhoneObservation` contains a unique frame ID, run ID, image dimensions for the current orientation,
 monotonic capture time, PNG bytes, a zero-based decision index and accepted-tap
 count. The image bytes are supplied to the provider. Runner diagnostic snapshots
 record their byte count, never the image contents. Providers are responsible for
@@ -65,8 +65,9 @@ this list with decisionIndex and does not interpret image contents.
 
 1. Construct a coordinator for one run, then call start with monotonic time.
 2. Feed session-scoped metadata via offer. Only encode and send an observation
-   when it returns true. Frames must be fresh, portrait, input-ready and retain
-   consistent dimensions. Two distinct eligible frames are required by default.
+   when it returns true. Frames must be fresh, in the current screen orientation,
+   input-ready and retain consistent dimensions; a rotation resets frame
+   accumulation. Two distinct eligible frames are required by default.
 3. Invoke the agent asynchronously, continuing frame reception and watchdog ticks.
    Pass its reply to resolve. Only a returned InputCommand permits native input.
 4. Recheck live input readiness and latest frame freshness/geometry before

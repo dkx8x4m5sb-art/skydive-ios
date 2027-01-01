@@ -21,26 +21,36 @@ enum PhoneMic {
 // A standalone check with no WebRTC, screen capture or file output.
 struct MicrophoneCheck: View {
     @Environment(\.scenePhase) private var phase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var running = false
     @State private var muted = false
     @State private var result = "Say a few words during the five-second test."
     @State private var peak: Float = 0
     var body: some View {
-        VStack(spacing:24) {
-            Image(systemName:running ? "waveform" : "mic").font(.system(size:52)).foregroundStyle(.blue)
-            Text(L10nKey(result)).font(.title3.weight(.medium)).multilineTextAlignment(.center)
-            ProgressView(value:min(1,peak * 8)).accessibilityLabel("Peak microphone level")
-            Button(muted ? "Unmute and test" : running ? "Stop test" : "Test microphone") {
-                if muted {
-                    do { try AVAudioApplication.shared.setInputMuted(false); muted = false }
-                    catch { result = "Couldn’t unmute this app."; return }
+        GeometryReader { proxy in
+            let compact = verticalSizeClass == .compact || proxy.size.height < 420
+            ScrollView {
+                VStack(spacing: compact ? 14 : 24) {
+                    Image(systemName:running ? "waveform" : "mic").font(.system(size:compact ? 40 : 52)).foregroundStyle(.blue)
+                    Text(L10nKey(result)).font(.title3.weight(.medium)).multilineTextAlignment(.center)
+                    ProgressView(value:min(1,peak * 8)).accessibilityLabel("Peak microphone level")
+                    Button(muted ? "Unmute and test" : running ? "Stop test" : "Test microphone") {
+                        if muted {
+                            do { try AVAudioApplication.shared.setInputMuted(false); muted = false }
+                            catch { result = "Couldn’t unmute this app."; return }
+                        }
+                        running.toggle()
+                    }.buttonStyle(.borderedProminent).controlSize(.large).frame(minHeight:44).contentShape(Rectangle())
+                    Text("Only on this iPhone. No audio is saved or sent. Other audio may pause.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
-                running.toggle()
-            }.buttonStyle(.borderedProminent)
-            Text("Only on this iPhone. No audio is saved or sent. Other audio may pause.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .padding(.horizontal,compact ? 24 : 32)
+                .padding(.vertical,compact ? 16 : 32)
+                .frame(maxWidth:.infinity,minHeight:proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding(32).navigationTitle("Microphone")
+        .navigationTitle("Microphone")
         .onChange(of:phase) { _, next in if next == .background { running = false } }
         .task(id:running) { if running { await check() } }
     }

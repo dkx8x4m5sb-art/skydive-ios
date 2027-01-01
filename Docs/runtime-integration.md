@@ -68,12 +68,15 @@ working probe demonstrates 60-image plus four-decision progress accounting.
 
 ## Input behavior
 
-Tap, swipe and text each use a decision tied to a fresh portrait screenshot.
-The runner checks input limits and timeouts, and stops when delivery is uncertain.
+Tap, swipe and text each use a decision tied to a fresh screenshot in the
+current orientation. The runner checks input limits and timeouts, and stops when
+delivery is uncertain.
 Swipe accepts normalized endpoints and 0.2...1-second duration. Text accepts
 1...32 printable US-ASCII characters, with no Return, using the US HID layout.
-The host/user must focus the intended text field and keep portrait orientation
-locked. App identity and field focus are not inferred by this transport.
+The host/user must focus the intended text field. Portrait and landscape are
+both supported: frames carry the current orientation, and touch coordinates are
+mapped back to the native portrait digitizer coordinate space. App identity and
+field focus are not inferred by this transport.
 
 Every gesture edge/key checks cancellation and live input context. Invalid text
 is rejected before its first character. After a partial failure, the adapter
@@ -86,6 +89,6 @@ record kinds, IDs, counts and timings, never those payloads. Hosts/providers own
 their retention and network policies. The supplied scripted client makes no
 network/model calls.
 
-The native capture session uses portrait screenshots and a 120-second session
+The native capture session supports portrait and landscape screenshots and uses a 120-second session
 budget. Configure the runner to fit the host's granted background execution
 window, and handle cancellation through the lifecycle callbacks above.

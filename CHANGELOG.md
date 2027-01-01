@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.0
+
+- Support portrait and landscape throughout the app. The iPhone UI now rotates, home, setup, settings, history, diagnostics and panels adapt to compact landscape heights, and the screen stream follows rotation mid-session.
+- Control pipeline: frames carry their display orientation and every tap/swipe coordinate is mapped from the displayed frame into the device's native portrait digitizer space (portrait, upside-down, landscape left and right). Rotation resets frame accumulation instead of ending the run.
+- Remove portrait-only gates from live sessions, reconnect, readiness checks, self-tap verification, target selection, step sequences and the vision agent; only the Calculator OCR demo remains portrait-specific.
+
 ## 0.1.0-alpha.2
 
 - Optional `CellUseTunnel` SwiftPM product with an embedded packet-tunnel provider

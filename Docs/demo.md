@@ -1,8 +1,12 @@
 # iPhone automation demos
 
-Complete [setup](setup.md) first. Use empty test content, keep portrait rotation
-locked, disconnect USB and keep the phone unlocked. The included scripted agents demonstrate observation, action delivery and
-sequencing before you connect your own model.
+Complete [setup](setup.md) first. Use empty test content, disconnect USB and keep
+the phone unlocked. The included scripted agents demonstrate observation, action
+delivery and sequencing before you connect your own model.
+
+Skydive supports portrait and landscape, and live phone control works in both.
+These scripted demos and the Calculator layout below are easiest to follow with
+portrait rotation locked.
 
 ## Swipe
 
@@ -25,7 +29,7 @@ The provider uses a fixed printable-ASCII test string. Use the English (US) layo
 
 ## Ordered multi-step input
 
-1. Open Calculator in Basic portrait mode showing `0`.
+1. Open Calculator in Basic mode showing `0`. This reference target expects portrait layout.
 2. Connect in cell-use, switch to Calculator briefly to capture it, then return.
 3. Use the captured-screen target picker to select the center of the `7` key.
 4. Tap **Arm agent demo**, switch back to Calculator and leave it untouched.

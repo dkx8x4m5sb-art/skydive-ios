@@ -19,14 +19,15 @@ private func session(_ commands: Commands) -> DeviceSession {
         command: { await commands.record($0) }, disconnect: {})
 }
 
-private func frame(_ generation: UUID) throws -> RemoteDisplayFrame {
-    let context = try #require(CGContext(data: nil, width: 100, height: 200,
-        bitsPerComponent: 8, bytesPerRow: 400, space: CGColorSpaceCreateDeviceRGB(),
+private func frame(_ generation: UUID, width: Int = 100, height: Int = 200,
+                   orientation: ScreenOrientation = .portrait) throws -> RemoteDisplayFrame {
+    let context = try #require(CGContext(data: nil, width: width, height: height,
+        bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     let image = try #require(context.makeImage())
     return RemoteDisplayFrame(metadata: .screenshot(ScreenshotMetadata(
         generation: SessionGeneration(rawValue: generation), receivedAt: Date(),
-        pixelSize: PixelSize(width: 100, height: 200), orientation: .portrait)), image: image)
+        pixelSize: PixelSize(width: width, height: height), orientation: orientation)), image: image)
 }
 
 private func configuration() -> PhoneActionRunner.Configuration {
@@ -54,6 +55,37 @@ private func configuration() -> PhoneActionRunner.Configuration {
     #expect(runtime.snapshot.status == .completed)
     runtime.cancel("testEnded", notify: false)
     await owned.disconnect(); await native.disconnect()
+}
+
+@Test @MainActor func runtimeMapsLandscapeTapIntoNativePortraitCoordinates() async throws {
+    let commands = Commands()
+    let owned = session(commands)
+    let runtime = CellUseRuntime(runID: UUID(), session: owned,
+        agent: ScriptedPhoneAgent(actions: [.tap(x: 0.25, y: 0.75), .finish]), configuration: configuration())
+    runtime.start(at: ProcessInfo.processInfo.systemUptime - 0.01)
+    runtime.receive(try frame(owned.id.rawValue, width: 200, height: 100, orientation: .landscapeLeft), inputReady: true)
+    for _ in 0..<100 where runtime.snapshot.acceptedInputCount == 0 { try await Task.sleep(for: .milliseconds(5)) }
+    let recorded = await commands.values
+    #expect(recorded == [.tap(TargetPixelPoint(x: 25, y: 50))])
+    #expect(runtime.snapshot.acceptedInputCount == 1)
+    runtime.receive(try frame(owned.id.rawValue, width: 200, height: 100, orientation: .landscapeLeft), inputReady: true)
+    for _ in 0..<100 where runtime.snapshot.status != .completed { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(runtime.snapshot.status == .completed)
+    runtime.cancel("testEnded", notify: false)
+    await owned.disconnect()
+}
+
+@Test @MainActor func nativePixelPointMapsEveryScreenOrientation() {
+    #expect(CellUseRuntime.nativePixelPoint(x: 0.25, y: 0.75, displayWidth: 100, displayHeight: 200,
+        orientation: .portrait) == TargetPixelPoint(x: 25, y: 150))
+    #expect(CellUseRuntime.nativePixelPoint(x: 0.25, y: 0.75, displayWidth: 100, displayHeight: 200,
+        orientation: .portraitUpsideDown) == TargetPixelPoint(x: 75, y: 50))
+    #expect(CellUseRuntime.nativePixelPoint(x: 0.25, y: 0.75, displayWidth: 200, displayHeight: 100,
+        orientation: .landscapeLeft) == TargetPixelPoint(x: 25, y: 50))
+    #expect(CellUseRuntime.nativePixelPoint(x: 0.25, y: 0.75, displayWidth: 200, displayHeight: 100,
+        orientation: .landscapeRight) == TargetPixelPoint(x: 75, y: 150))
+    #expect(CellUseRuntime.isPortrait(.portrait) && CellUseRuntime.isPortrait(.portraitUpsideDown))
+    #expect(!CellUseRuntime.isPortrait(.landscapeLeft) && !CellUseRuntime.isPortrait(.landscapeRight))
 }
 
 private actor DelayedAgent: PhoneAgent {

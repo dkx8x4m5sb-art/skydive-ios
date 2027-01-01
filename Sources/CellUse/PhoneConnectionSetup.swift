@@ -207,13 +207,13 @@ public enum PhoneConnectionEvent: Sendable {
     func tick() {
         guard observing else { return }
         let fresh = frame.map { (0...maximumFrameAge).contains(now() - $0.time) } ?? false
-        if fresh, frame?.portrait == true, inputReady {
+        if fresh, inputReady {
             waitingSince = nil; publish(.ready)
         } else {
             if waitingSince == nil { waitingSince = now() }
             publish(.checkingReadiness)
             if now() - (waitingSince ?? now()) >= readinessTimeout {
-                fail(!fresh ? .screenUnavailable : frame?.portrait == false ? .portraitRequired : .inputUnavailable)
+                fail(!fresh ? .screenUnavailable : .inputUnavailable)
             }
         }
     }

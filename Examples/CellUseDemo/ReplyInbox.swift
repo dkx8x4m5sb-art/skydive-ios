@@ -115,7 +115,7 @@ struct ReplyHistory: View {
                                     UIPasteboard.general.setItems([["public.utf8-plain-text":item.note.text]],options:[.localOnly:true])
                                 }
                                 ShareLink(item:item.note.text)
-                            }.buttonStyle(.bordered)
+                            }.buttonStyle(.bordered).controlSize(.large).frame(minHeight:44)
                         }.frame(maxWidth:.infinity,alignment:.leading).padding(22)
                     }.navigationTitle("Reply").navigationBarTitleDisplayMode(.inline)
                 } else {
@@ -126,11 +126,16 @@ struct ReplyHistory: View {
         .safeAreaInset(edge:.bottom) {
             HStack {
                 if live.active {
-                    if live.streaming { Button("Pause sharing") { live.pause() } }
+                    if live.streaming {
+                        Button("Pause sharing") { live.pause() }
+                            .frame(minHeight:44).contentShape(Rectangle())
+                    }
                     Button("Stop session",role:.destructive) { live.stop() }
+                        .frame(minHeight:44).contentShape(Rectangle())
                 }
                 Spacer()
                 Button("Done") { inbox.presented = false }.bold()
+                    .frame(minHeight:44).contentShape(Rectangle())
             }.padding().background(.bar)
         }
     }

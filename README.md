@@ -17,7 +17,7 @@
 Skydive lets you talk to your iPhone across apps. It shares the screen and microphone with OpenAI, then translates the assistant’s commands into taps, swipes, typing, and Home presses. Once you’ve installed and paired the app, you can unplug the Mac.
 
 > [!NOTE]
-> **Unofficial iOS client · v0.30.0 · Build 76**<br>
+> **Unofficial iOS client · v0.31.0 · Build 82**<br>
 > This independent project has no affiliation with or endorsement from OpenAI or Apple. It requires a ChatGPT account with Skydive access. The connection is experimental, and service changes can break sign-in or live sessions.
 
 ## First session
@@ -25,7 +25,7 @@ Skydive lets you talk to your iPhone across apps. It shares the screen and micro
 | | On your iPhone |
 |:--:|:--|
 | **01** | **Connect ChatGPT.** Approve sign-in on OpenAI’s page. The app saves your session in the iPhone Keychain. |
-| **02** | **Set up phone control.** Keep Wi-Fi on and your phone upright. Allow Local Network access and the local VPN. If prompted, follow the pairing instructions below. |
+| **02** | **Set up phone control.** Keep Wi-Fi on. Portrait and landscape both work. Allow Local Network access and the local VPN. If prompted, follow the pairing instructions below. |
 | **03** | **Start session.** Confirm sharing and allow the microphone. Wait for **Listening**, then say *“Open Calculator and tap seven.”* |
 | **04** | **Check the result.** Tap the Live Activity to return to Skydive. Choose **Pause** to take a break or **Stop session** to finish. |
 
@@ -107,7 +107,7 @@ Open **Settings → Usage & history** and choose a run. The timeline shows when 
 
 ### Screen capture and microphone
 
-Skydive streams a sequence of screenshots over WebRTC. It skips duplicate frames, waits for fresh images after taps and checks whether a list is still moving after a scroll. Fast animations can still make the next action take longer.
+Skydive streams a sequence of screenshots over WebRTC. Screen capture and touch control work in portrait and landscape; frames carry the current orientation and touch input is mapped back to the native digitizer coordinates. It skips duplicate frames, waits for fresh images after taps and checks whether a list is still moving after a scroll. Fast animations can still make the next action take longer.
 
 Use **Settings → Test microphone** to check sound locally without starting a session. **Test phone control** checks screenshot capture over the local VPN. Neither test sends audio or screenshots to OpenAI.
 

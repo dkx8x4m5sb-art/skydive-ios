@@ -184,7 +184,8 @@ import UIKit
                 guard !Task.isCancelled, let self, self.token == generation else { return }
                 guard frame.metadata.generation.rawValue == opened.id.rawValue else { continue }
                 let capturedAt = ProcessInfo.processInfo.systemUptime - Date().timeIntervalSince(frame.metadata.receivedAt)
-                emit?(.frame(capturedAt: capturedAt, portrait: frame.metadata.orientation == .portrait))
+                let portrait = frame.metadata.orientation == .portrait || frame.metadata.orientation == .portraitUpsideDown
+                emit?(.frame(capturedAt: capturedAt, portrait: portrait))
                 self.runtime?.receive(frame, inputReady: self.inputReady)
                 self.onFrame?(frame)
             }

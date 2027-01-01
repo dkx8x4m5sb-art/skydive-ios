@@ -417,3 +417,7 @@
 "stopped" = "已停止";
 "unreadable" = "无法读取";
 "unsupported" = "不支持";
+"Connect your iPhone first." = "请先连接 iPhone。";
+"Keep Wi-Fi on. Skydive is checking the screen and touch controls." = "请保持 Wi-Fi 连接。Skydive 正在检查屏幕和触控功能。";
+"Armed. Open the main Settings list now. Leave it untouched for 20 seconds." = "已就绪。现在打开“设置”主列表，保持不动 20 秒。";
+"Select the center of 7 in a clear Calculator image." = "请在清晰的计算器画面中选择数字 7 的中心。";

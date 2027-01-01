@@ -32,7 +32,7 @@ service-readiness check requires it; renew signing when required by your account
 ### While an agent runs
 
 - Keep the phone unlocked, Developer Mode enabled and the local tunnel active.
-- For the reference demo, keep Wi-Fi enabled and portrait rotation locked.
+- For the reference demo, keep Wi-Fi enabled. Skydive supports portrait and landscape; lock portrait if you want the scripted Calculator demo to match this guide's layout.
 - Use the tunnel's actual **Device IP**. The tested external configuration was
   Device IP `10.7.0.1/32`, Tunnel IP `10.7.1.1/32`.
 - The native control loop runs on the iPhone without a connected computer.
@@ -102,7 +102,7 @@ on-device execution claim. Keep the phone unlocked. Follow [the demo steps](demo
 - **Offline/searching:** check local-network permission, VPN state, selected peer
   address, saved pairing and whether the phone is unlocked.
 - **Developer image/service failure:** prepare compatible developer services.
-- **Input not ready:** wait for a fresh portrait screenshot in the active session.
+- **Input not ready:** wait for a fresh screenshot in the current orientation and input readiness in the active session.
 - **Background expired:** the OS ended the execution allowance; stop and start a
   new user-initiated run.
 

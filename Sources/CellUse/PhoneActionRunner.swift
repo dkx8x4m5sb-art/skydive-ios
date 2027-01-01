@@ -59,8 +59,10 @@ public struct PhoneActionRunner {
         public let id: UUID
         public let observationID: UUID
         public let action: PhoneAction
+        /// Displayed frame dimensions.
         public let imageWidth: Int
         public let imageHeight: Int
+        public let orientation: PhoneScreenOrientation
     }
     public private(set) var snapshot: Snapshot
     public let configuration: Configuration
@@ -111,12 +113,19 @@ public struct PhoneActionRunner {
               snapshot.status == .observing || snapshot.status == .waiting else { return false }
         guard frame.capturedAt.isFinite, frame.capturedAt <= now,
               now - frame.capturedAt <= configuration.maximumFrameAge,
-              frame.capturedAt >= earliestFrame, inputReady, frame.portrait,
+              frame.capturedAt >= earliestFrame, inputReady,
               frame.width > 0, frame.height > 0 else { snapshot.consecutiveFrames = 0; return false }
         if let lastFrameTime, frame.capturedAt <= lastFrameTime { snapshot.consecutiveFrames = 0; return false }
         lastFrameTime = frame.capturedAt
         if let dimensions, dimensions.0 != frame.width || dimensions.1 != frame.height {
-            stop("screenDimensionsChanged"); return false
+            guard dimensions.0 == frame.height, dimensions.1 == frame.width else {
+                stop("screenDimensionsChanged"); return false
+            }
+            // A width/height swap is a rotation: restart frame accumulation.
+            self.dimensions = (frame.width, frame.height)
+            snapshot.status = .observing
+            snapshot.consecutiveFrames = 0
+            return false
         }
         dimensions = (frame.width, frame.height)
         snapshot.status = .observing
@@ -157,7 +166,8 @@ public struct PhoneActionRunner {
                 index: snapshot.inputs.count, submittedSeconds: now - startedAt))
             snapshot.status = .delivering; deadline = now + configuration.deliveryTimeout
             return InputCommand(id: id, observationID: frame.id, action: decision.action,
-                                imageWidth: frame.width, imageHeight: frame.height)
+                                imageWidth: frame.width, imageHeight: frame.height,
+                                orientation: frame.orientation)
         case .wait(let seconds):
             guard seconds.isFinite, (0.1...5).contains(seconds) else { stop("invalidWait"); return nil }
             snapshot.observations[index].actionKind = "wait"

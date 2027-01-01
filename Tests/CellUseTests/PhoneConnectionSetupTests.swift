@@ -40,7 +40,7 @@ import Testing
 }
 private enum WaitFailure: Error { case timedOut }
 
-@Test @MainActor func setupReusesPairingAndRequiresFreshPortraitAndInput() async throws {
+@Test @MainActor func setupReusesPairingAndRequiresFreshScreenAndInput() async throws {
     let driver = SetupDriver()
     var now = 10.0
     let setup = PhoneConnectionSetup(driver: driver, now: { now })
@@ -53,8 +53,6 @@ private enum WaitFailure: Error { case timedOut }
     driver.onEvent?(.frame(capturedAt: 1, portrait: true))
     #expect(!setup.state.isReady)
     driver.onEvent?(.frame(capturedAt: 10, portrait: false))
-    #expect(!setup.state.isReady)
-    driver.onEvent?(.frame(capturedAt: 10, portrait: true))
     #expect(setup.state == .ready)
     now = 13; setup.tick()
     #expect(setup.state == .checkingReadiness)
@@ -159,8 +157,21 @@ private enum WaitFailure: Error { case timedOut }
     setup.connect()
     try await settle { setup.state == .checkingReadiness }
     now = 16
-    driver.onEvent?(.frame(capturedAt: now, portrait: true))
+    driver.onEvent?(.frame(capturedAt: now, portrait: false))
     try await settle { setup.state == .needsAction(.inputUnavailable) }
+    await setup.disconnect()
+    #expect(setup.state == .idle)
+}
+
+@Test @MainActor func readinessTimeoutReportsStaleScreenshotAsScreenUnavailable() async throws {
+    let driver = SetupDriver()
+    var now = 10.0
+    let setup = PhoneConnectionSetup(driver: driver, now: { now }, readinessTimeout: 5)
+    setup.connect()
+    try await settle { setup.state == .checkingReadiness }
+    now = 16
+    driver.onEvent?(.frame(capturedAt: 1, portrait: false))
+    try await settle { setup.state == .needsAction(.screenUnavailable) }
     await setup.disconnect()
     #expect(setup.state == .idle)
 }

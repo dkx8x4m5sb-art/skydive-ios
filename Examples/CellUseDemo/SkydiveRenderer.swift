@@ -33,17 +33,36 @@ actor SkydiveRenderer {
     private var pool: CVPixelBufferPool?
     private var previous: CVPixelBuffer?
     private var previousTime = Date.distantPast
-    private let width: Int
-    private let height: Int
+    private var width: Int
+    private var height: Int
 
     init(width:Int,height:Int) {
         self.width = width
         self.height = height
     }
 
+    // Keep the outgoing buffer matched to the captured screen aspect. A session
+    // can start or rotate between portrait and landscape; the configured size
+    // only sets the preferred long edge.
+    private func outputSize(for image: CGImage) -> (width: Int, height: Int) {
+        let sourceWidth = image.width, sourceHeight = image.height
+        guard sourceWidth > 0, sourceHeight > 0 else { return (width, height) }
+        let configuredAspect = Double(width) / Double(max(1, height))
+        let sourceAspect = Double(sourceWidth) / Double(sourceHeight)
+        guard abs(configuredAspect - sourceAspect) > 0.01 * sourceAspect else { return (width, height) }
+        let longEdge = max(width, height)
+        if sourceWidth >= sourceHeight {
+            let scaledHeight = Int((Double(longEdge) * Double(sourceHeight) / Double(sourceWidth)).rounded())
+            return (longEdge, max(1, scaledHeight))
+        }
+        let scaledWidth = Int((Double(longEdge) * Double(sourceWidth) / Double(sourceHeight)).rounded())
+        return (max(1, scaledWidth), longEdge)
+    }
+
     // Only use the early frame for a localized green switch transition.
     // Other taps, scrolling lists and unrelated animations use the normal gate.
     private func changedSwitch(at point: CGPoint, base: UnsafeRawPointer, stride: Int) -> Bool {
+        let unit = min(width, height)
         guard point.x > 0.73, let previous, CVPixelBufferGetBytesPerRow(previous) == stride,
               CVPixelBufferLockBaseAddress(previous,.readOnly) == kCVReturnSuccess else { return false }
         defer { CVPixelBufferUnlockBaseAddress(previous,.readOnly) }
@@ -55,7 +74,7 @@ actor SkydiveRenderer {
                 let offset = y*stride + x*4
                 let a = old.load(fromByteOffset:offset,as:UInt32.self)
                 let b = base.load(fromByteOffset:offset,as:UInt32.self)
-                if abs(x-cx) < width/8 && abs(y-cy) < width/18 {
+                if abs(x-cx) < max(1, unit/8) && abs(y-cy) < max(1, unit/18) {
                     func green(_ pixel: UInt32) -> Bool {
                         let g = Int((pixel >> 8) & 255)
                         return g > 120 && g > Int((pixel >> 16) & 255)+48 && g > Int(pixel & 255)+36
@@ -75,7 +94,13 @@ actor SkydiveRenderer {
     func prepare(_ image:CGImage, time:Date, compareWith:Date?, scrollEnded:Date? = nil,
                  tapTarget: CGPoint? = nil, reference: Date? = nil) -> PreparedScreen? {
         guard !Task.isCancelled else { return nil }
-        if pool == nil {
+        let target = outputSize(for: image)
+        if pool == nil || width != target.width || height != target.height {
+            width = target.width
+            height = target.height
+            pool = nil
+            previous = nil
+            previousTime = .distantPast
             let format: [CFString:Any] = [
                 kCVPixelBufferIOSurfacePropertiesKey:[:] as CFDictionary,
                 kCVPixelBufferWidthKey:width, kCVPixelBufferHeightKey:height,

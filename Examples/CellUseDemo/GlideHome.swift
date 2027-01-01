@@ -62,7 +62,7 @@ struct GlideHome: View {
         return canStart ? "Ready to dive?" : "Connect this iPhone"
     }
     private var subtitle: String {
-        if reconnect != nil { return "Keep your iPhone upright while Skydive connects." }
+        if reconnect != nil { return "Stay in Skydive while the session connects." }
         if let issue = live.issue { return issue.hint }
         if live.active { return live.quietInput || live.paused ? live.message : live.note?.text ?? live.message }
         if account.busy {
@@ -123,7 +123,7 @@ struct GlideHome: View {
                 case .pairing, .choose: setup = true
                 case .tunnel: problem = "Skydive couldn’t start its local VPN. Check for another active VPN and try again."
                 case .network: problem = "Check Wi-Fi and Skydive’s Local Network permission, then try again."
-                case .portrait: problem = "Hold your iPhone upright and tap Start again."
+                case .portrait: problem = "Skydive couldn’t reach this iPhone. Check Wi-Fi and tap Start to retry."
                 case .busy: problem = "Phone control is busy. Try again in a moment."
                 default:
                     switch model.lastFailure {
@@ -140,31 +140,33 @@ struct GlideHome: View {
 
     var body: some View {
         GeometryReader { geo in
+            let tight = geo.size.height < 500
             let compact = geo.size.height < 690 || textSize >= .xxLarge
+            let scrollable = textSize.isAccessibilitySize || compact
             let content = VStack(spacing:0) {
-                HStack(spacing:7) { Image("SkydiveMark").resizable().frame(width:23,height:23); Text("Skydive") }.font(.title2.bold()).padding(.top,compact ? 16 : 26)
+                HStack(spacing:7) { Image("SkydiveMark").resizable().frame(width:23,height:23); Text("Skydive") }.font(.title2.bold()).padding(.top,tight ? 8 : compact ? 16 : 26)
                     .frame(maxWidth:.infinity)
                     .overlay(alignment:.topLeading) {
                         if account.signedIn {
                             Button { inbox.open() } label: {
                                 Image(systemName:"bubble.left.and.text.bubble.right").font(.title3).padding(12)
-                            }.accessibilityLabel("Replies").padding(.top,14).disabled(reconnect != nil)
+                            }.accessibilityLabel("Replies").padding(.top,tight ? 4 : 14).disabled(reconnect != nil)
                         }
                     }
                     .overlay(alignment:.topTrailing) {
                         Button { settings = true } label: {
                             Image(systemName:"gearshape").font(.title3).padding(12)
                         }.accessibilityLabel("Settings")
-                        .padding(.top,14).disabled(live.active || account.busy || reconnect != nil)
+                        .padding(.top,tight ? 4 : 14).disabled(live.active || account.busy || reconnect != nil)
                     }
-                Spacer(minLength:compact ? 12 : 30)
-                let d = min(orbSize,geo.size.width*0.46,geo.size.height*(compact ? 0.15 : 0.25))
+                Spacer(minLength:tight ? 8 : compact ? 12 : 30)
+                let d = min(orbSize,geo.size.width*0.46,geo.size.height*(tight ? 0.18 : compact ? 0.15 : 0.25))
                 SkydiveBloom(size:d,listening:live.streaming,
                              visible:!setup && !settings && page == nil && !share && !authorize)
                     .scaleEffect(reduceMotion ? 1 : (live.streaming ? 1.055 : (live.active || reconnect != nil ? 0.96 : 1)))
                     .animation(reduceMotion ? nil : .spring(duration:0.45,bounce:0.19),value:live.streaming)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.22),value:live.active || reconnect != nil)
-                Text(L10nKey(title)).font(.system(size:30,weight:.bold)).tracking(-0.9).padding(.top,compact ? 16 : 40)
+                Text(L10nKey(title)).font(.system(size:tight ? 26 : 30,weight:.bold)).tracking(-0.9).padding(.top,tight ? 8 : compact ? 16 : 40)
                     .contentTransition(.opacity)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.2),value:title)
                 Text(L10nKey(subtitle))
@@ -173,7 +175,7 @@ struct GlideHome: View {
                     .contentTransition(.opacity)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.2),value:subtitle)
                     .font(.body).lineSpacing(3).foregroundStyle(ink.opacity(0.73))
-                    .frame(maxWidth:320).fixedSize(horizontal:false,vertical:true).padding(.top,12)
+                    .frame(maxWidth:320).fixedSize(horizontal:false,vertical:true).padding(.top,tight ? 8 : 12)
                 if live.note != nil && !live.quietInput {
                     Button("Read full message") {
                         if let saved = inbox.items.first, saved.note == live.note { inbox.open(saved.id) }
@@ -182,7 +184,7 @@ struct GlideHome: View {
                         .font(.subheadline.weight(.medium)).padding(.top,8)
                 }
                 if !account.code.isEmpty {
-                    Text(account.code).font(.title2.monospaced().bold()).privacySensitive().padding(.vertical,14)
+                    Text(account.code).font(.title2.monospaced().bold()).privacySensitive().padding(.vertical,tight ? 6 : 14)
                     Button {
                         UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier:account.code]],
                             options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(120)])
@@ -192,7 +194,7 @@ struct GlideHome: View {
                         Label("Copy code & open OpenAI",systemImage:"doc.on.doc")
                     }.buttonStyle(.borderedProminent)
                 } else if account.busy {
-                    ProgressView().padding(.top,16)
+                    ProgressView().padding(.top,tight ? 8 : 16)
                 }
                 if live.connected {
                     Button {
@@ -201,15 +203,15 @@ struct GlideHome: View {
                         Label(L10nKey(live.needsUnmute ? "Unmute and resume" : live.paused ? "Resume" : "Pause"),systemImage:live.paused ? "play.fill" : "pause.fill")
                             .font(.subheadline.weight(.semibold)).padding(.horizontal,20).frame(minHeight:46)
                             .background(.white.opacity(0.85),in:Capsule())
-                    }.buttonStyle(.plain).padding(.top,22)
+                    }.buttonStyle(.plain).padding(.top,tight ? 12 : 22)
                 }
                 if !live.active && !account.busy && reconnect == nil {
-                    if !problem.isEmpty { Text(L10nKey(problem)).foregroundStyle(.red).padding(.top,16) }
+                    if !problem.isEmpty { Text(L10nKey(problem)).foregroundStyle(.red).padding(.top,tight ? 8 : 16) }
                     else if !live.message.isEmpty && account.signedIn {
-                        Text(L10nKey(live.message)).font(.subheadline).foregroundStyle(.secondary).padding(.top,14)
+                        Text(L10nKey(live.message)).font(.subheadline).foregroundStyle(.secondary).padding(.top,tight ? 8 : 14)
                     }
                 }
-                Spacer(minLength:compact ? 16 : 40)
+                Spacer(minLength:tight ? 8 : compact ? 16 : 40)
                 Button {
                     if let reconnect { reconnect.cancel() }
                     else if live.active { live.stop() }
@@ -239,19 +241,19 @@ struct GlideHome: View {
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.24),value:live.active)
                 if !account.busy && !account.signedIn {
                     Button("Sign in with a code instead") { usingCode = true; authorize = true }
-                        .font(.subheadline).padding(.top,16)
+                        .font(.subheadline).padding(.top,tight ? 10 : 16)
                 }
                 if live.streaming {
                     Label("Sharing screen and microphone with OpenAI",systemImage:"dot.radiowaves.left.and.right")
-                        .font(.footnote).foregroundStyle(ink.opacity(0.75)).padding(.top,18)
+                        .font(.footnote).foregroundStyle(ink.opacity(0.75)).padding(.top,tight ? 10 : 18)
                 } else if !live.active && account.signedIn && canStart && reconnect == nil {
                     Text("Pause or stop anytime").font(.footnote).foregroundStyle(ink.opacity(0.67))
-                        .padding(.top,18)
+                        .padding(.top,tight ? 10 : 18)
                 }
-                Color.clear.frame(height:compact ? 12 : 30).accessibilityHidden(true)
+                Color.clear.frame(height:tight ? 8 : compact ? 12 : 30).accessibilityHidden(true)
             }.padding(.horizontal,24)
-            if textSize.isAccessibilitySize {
-                ScrollView { content.frame(minHeight:geo.size.height) }
+            if scrollable {
+                ScrollView { content.frame(maxWidth:.infinity,minHeight:geo.size.height) }
                     .scrollBounceBehavior(.basedOnSize)
             } else {
                 content.frame(maxWidth:.infinity,maxHeight:.infinity)

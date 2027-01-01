@@ -1,6 +1,7 @@
 import Foundation
 
-/// Coordinates are fractions of the full portrait screenshot, in [0, 1).
+/// Coordinates are fractions of the full screenshot in the current display
+/// orientation, in [0, 1).
 public enum PhoneAction: Codable, Sendable, Equatable {
     case tap(x: Double, y: Double)
     case swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, duration: Double)
@@ -37,11 +38,47 @@ public struct PhoneFrame: Codable, Sendable, Equatable {
     public let height: Int
     /// Monotonic seconds in the host clock, not wall-clock time.
     public let capturedAt: Double
-    public let portrait: Bool
+    public let orientation: PhoneScreenOrientation
+    public var portrait: Bool { orientation.isPortrait }
     public init(id: UUID = UUID(), runID: UUID, width: Int, height: Int,
-                capturedAt: Double, portrait: Bool = true) {
+                capturedAt: Double, orientation: PhoneScreenOrientation = .portrait) {
         self.id = id; self.runID = runID; self.width = width; self.height = height
-        self.capturedAt = capturedAt; self.portrait = portrait
+        self.capturedAt = capturedAt; self.orientation = orientation
+    }
+    public init(id: UUID = UUID(), runID: UUID, width: Int, height: Int,
+                capturedAt: Double, portrait: Bool) {
+        self.init(id: id, runID: runID, width: width, height: height,
+                  capturedAt: capturedAt, orientation: portrait ? .portrait : .landscapeLeft)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, runID, width, height, capturedAt, orientation, portrait
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        runID = try container.decode(UUID.self, forKey: .runID)
+        width = try container.decode(Int.self, forKey: .width)
+        height = try container.decode(Int.self, forKey: .height)
+        capturedAt = try container.decode(Double.self, forKey: .capturedAt)
+        if let orientation = try container.decodeIfPresent(PhoneScreenOrientation.self, forKey: .orientation) {
+            self.orientation = orientation
+        } else {
+            let portrait = try container.decodeIfPresent(Bool.self, forKey: .portrait) ?? true
+            self.orientation = portrait ? .portrait : .landscapeLeft
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(runID, forKey: .runID)
+        try container.encode(width, forKey: .width)
+        try container.encode(height, forKey: .height)
+        try container.encode(capturedAt, forKey: .capturedAt)
+        try container.encode(orientation, forKey: .orientation)
+        try container.encode(portrait, forKey: .portrait)
     }
 }
 

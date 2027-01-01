@@ -8,6 +8,7 @@ import UIKit
 struct PhoneSetup: View {
     @Bindable var model: ProbeModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @AppStorage("glide.connectedOnce") private var returning = false
     @State private var stage: Stage = .welcome
     @State private var work: Task<Void,Never>?
@@ -28,6 +29,7 @@ struct PhoneSetup: View {
     }
 
     private var busy: Bool { [.starting,.pairing,.finding].contains(stage) }
+    private var tight: Bool { verticalSizeClass == .compact }
     private var title: String {
         switch stage {
         case .welcome: returning ? "Reconnect your iPhone" : "Give Skydive control"
@@ -48,7 +50,7 @@ struct PhoneSetup: View {
         case .pairing:
             return model.pairingCode == nil ? "Stay here until your six-digit code appears." : "Remember these digits before you switch to Settings. Only enter them on this iPhone."
         case .choose: return "Choose only the iPhone you’re holding."
-        case .finding: return "Keep Wi-Fi on and hold your phone upright. Skydive is checking the screen and touch controls."
+        case .finding: return "Keep Wi-Fi on. Skydive is checking the screen and touch controls."
         case .ready: return "Your iPhone is connected. Screen sharing with OpenAI starts only when you start a live session."
         case .failed: return issue
         }
@@ -65,7 +67,7 @@ struct PhoneSetup: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing:20) {
+            VStack(spacing:tight ? 12 : 20) {
                 if stage != .ready && stage != .failed && !returning {
                     HStack(spacing:6) {
                         ForEach(1...3,id:\.self) { i in
@@ -73,23 +75,23 @@ struct PhoneSetup: View {
                         }
                     }.frame(width:116).accessibilityLabel("Step \(stage.progress) of 3")
                 }
-                Image(systemName:symbol).font(.system(size:36,weight:.medium))
-                    .foregroundStyle(.white).frame(width:86,height:86)
+                Image(systemName:symbol).font(.system(size:tight ? 28 : 36,weight:.medium))
+                    .foregroundStyle(.white).frame(width:tight ? 60 : 86,height:tight ? 60 : 86)
                     .background(LinearGradient(colors:[.cyan,.blue,.indigo],startPoint:.topLeading,endPoint:.bottomTrailing),in:Circle())
                     .shadow(color:.blue.opacity(0.2),radius:14,y:7).accessibilityHidden(true)
-                VStack(spacing:10) {
-                    Text(L10nKey(title)).font(.title.bold()).tracking(-0.6).accessibilityAddTraits(.isHeader)
+                VStack(spacing:tight ? 6 : 10) {
+                    Text(L10nKey(title)).font(tight ? .title2.bold() : .title.bold()).tracking(-0.6).accessibilityAddTraits(.isHeader)
                     Text(L10nKey(detail)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 }.multilineTextAlignment(.center)
                 if busy && !(stage == .pairing && model.pairingCode != nil) { ProgressView().accessibilityLabel(Text(L10nKey(title))) }
                 instructions
-            }.padding(.horizontal,24).padding(.vertical,20).frame(maxWidth:.infinity)
+            }.padding(.horizontal,24).padding(.vertical,tight ? 10 : 20).frame(maxWidth:.infinity)
         }
         .background(LinearGradient(colors:[Color(red:0.9,green:0.95,blue:1),.white],startPoint:.top,endPoint:.bottom).ignoresSafeArea())
         .safeAreaInset(edge:.bottom) {
             if !busy && stage != .choose {
-                VStack(spacing:12) { buttons }.frame(maxWidth:.infinity)
-                    .padding(.horizontal,24).padding(.vertical,12)
+                VStack(spacing:tight ? 8 : 12) { buttons }.frame(maxWidth:.infinity)
+                    .padding(.horizontal,24).padding(.vertical,tight ? 8 : 12)
             }
         }
         .navigationTitle("Phone setup").navigationBarTitleDisplayMode(.inline)
@@ -142,21 +144,21 @@ struct PhoneSetup: View {
     @ViewBuilder private var instructions: some View {
         switch stage {
         case .welcome, .starting:
-            VStack(spacing:18) {
+            VStack(spacing:tight ? 12 : 18) {
                 item("network","Local network","Tap Allow so Skydive can find this iPhone.")
                 item("shield","VPN configuration","Tap Allow to connect Skydive to this phone. This can replace another active VPN. Your regular internet traffic stays outside Skydive.")
-            }.card()
+            }.card(tight)
         case .pair, .pairing:
             if let code = model.pairingCode, stage == .pairing {
                 Text(code).font(.system(size:40,weight:.bold,design:.monospaced))
                     .tracking(4).minimumScaleFactor(0.65).lineLimit(1)
-                    .foregroundStyle(.blue).privacySensitive().card()
+                    .foregroundStyle(.blue).privacySensitive().card(tight)
             }
-            VStack(spacing:18) {
+            VStack(spacing:tight ? 12 : 18) {
                 item("1.circle.fill","Open Settings","Go to Privacy & Security → Developer Mode.")
                 item("2.circle.fill","Tap Pair with Skydive","If asked, enter your iPhone passcode first.")
                 item("3.circle.fill","Enter Skydive’s six digits","Return to Skydive after pairing. If you forget the code, switch back here to read it again.")
-            }.card()
+            }.card(tight)
             if stage == .pairing && model.pairingCode != nil {
                 Button("Restart pairing") {
                     work?.cancel()
@@ -173,10 +175,10 @@ struct PhoneSetup: View {
                 Button(device.name) { work = Task { await find(device) } }.buttonStyle(.bordered)
             }
         case .ready:
-            VStack(spacing:16) {
+            VStack(spacing:tight ? 10 : 16) {
                 item("checkmark.circle.fill","Screen connected","Skydive can see this iPhone locally.")
                 item("hand.tap.fill","Touch controls ready","Return to Skydive during a live session to stop it.")
-            }.card()
+            }.card(tight)
         default: EmptyView()
         }
     }
@@ -297,15 +299,15 @@ struct PhoneSetup: View {
             fail("Reconnect your iPhone to Xcode on your Mac once to prepare it for control, then try again.")
         case .needsPairing,.pairingTimedOut,.pairingRejected,.incorrectPairingCode,.corruptPairingRecord,.peerAuthenticationFailed:
             fail("Start pairing again. Select Skydive in Developer Mode and enter the latest code.",pair:true)
-        case .decoderFailed,.mediaStalled: fail("Hold this iPhone upright, unlock it and try again.")
+        case .decoderFailed,.mediaStalled: fail("Unlock this iPhone and try again.")
         default: fail(fallback,settings:settings,pair:pair)
         }
     }
 }
 
 private extension View {
-    func card() -> some View {
-        padding(20).frame(maxWidth:.infinity).background(.white,in:RoundedRectangle(cornerRadius:24))
+    func card(_ compact: Bool = false) -> some View {
+        padding(compact ? 14 : 20).frame(maxWidth:.infinity).background(.white,in:RoundedRectangle(cornerRadius:24))
             .shadow(color:.blue.opacity(0.07),radius:16,y:6)
     }
 }

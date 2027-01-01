@@ -164,8 +164,8 @@ struct GlideCursor {
     }
 }
 
-// Keep the session alive while the target app changes orientation, the
-// input service reattaches, or the display waits for a fresh frame.
+// Keep the session alive while the device or target app changes orientation,
+// the input service reattaches, or the display waits for a fresh frame.
 enum GlideControlState: Equatable {
     case disconnected, paused, ready
 

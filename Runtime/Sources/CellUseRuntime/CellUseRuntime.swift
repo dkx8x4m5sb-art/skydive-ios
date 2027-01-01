@@ -61,7 +61,8 @@ public final class CellUseRuntime {
         let now = ProcessInfo.processInfo.systemUptime
         let age = Date().timeIntervalSince(frame.metadata.receivedAt)
         let metadata = PhoneFrame(runID: runID, width: frame.image.width, height: frame.image.height,
-                                  capturedAt: now - age, portrait: frame.metadata.orientation == .portrait)
+                                  capturedAt: now - age,
+                                  orientation: Self.phoneOrientation(frame.metadata.orientation))
         let request = runner.offer(metadata, inputReady: inputReady, now: now)
         publish()
         guard request else { finishIfNeeded(); return }
@@ -78,7 +79,7 @@ public final class CellUseRuntime {
                 guard !Task.isCancelled, let self, self.runner.active else { return }
                 if decision.action.isInput {
                     guard self.currentInputReady, let latest = self.latestFrame,
-                          latest.metadata.orientation == .portrait,
+                          Self.phoneOrientation(latest.metadata.orientation) == observation.frame.orientation,
                           latest.image.width == observation.frame.width,
                           latest.image.height == observation.frame.height,
                           (0...self.runner.configuration.maximumFrameAge).contains(Date().timeIntervalSince(latest.metadata.receivedAt)) else {
@@ -91,11 +92,13 @@ public final class CellUseRuntime {
                     do {
                         try await PhoneInputDelivery.deliver(command.action, contextIsValid: {
                             guard self.runner.active, self.currentInputReady, let latest = self.latestFrame else { return false }
-                            return latest.metadata.orientation == .portrait && latest.image.width == command.imageWidth &&
+                            return Self.phoneOrientation(latest.metadata.orientation) == command.orientation &&
+                                latest.image.width == command.imageWidth &&
                                 latest.image.height == command.imageHeight &&
                                 (0...self.runner.configuration.maximumFrameAge).contains(Date().timeIntervalSince(latest.metadata.receivedAt))
                         }, send: { event in
-                            try await self.session.command(Self.nativeCommand(event, width: command.imageWidth, height: command.imageHeight))
+                            try await self.session.command(Self.nativeCommand(event, width: command.imageWidth,
+                                height: command.imageHeight, orientation: command.orientation))
                         })
                         guard !Task.isCancelled else { return }
                         self.runner.acknowledge(command: command.id, accepted: true, now: ProcessInfo.processInfo.systemUptime)
@@ -114,9 +117,35 @@ public final class CellUseRuntime {
 
     public func updateInputReadiness(_ ready: Bool) { currentInputReady = ready }
 
+    public static func phoneOrientation(_ orientation: ScreenOrientation) -> PhoneScreenOrientation {
+        switch orientation {
+        case .portrait: .portrait
+        case .portraitUpsideDown: .portraitUpsideDown
+        case .landscapeLeft: .landscapeLeft
+        case .landscapeRight: .landscapeRight
+        }
+    }
+
+    public static func isPortrait(_ orientation: ScreenOrientation) -> Bool {
+        orientation == .portrait || orientation == .portraitUpsideDown
+    }
+
     public static func nativeCommand(_ event: PhoneInputEvent, width: Int, height: Int) -> DeviceCommand {
+        nativeCommand(event, width: width, height: height, orientation: PhoneScreenOrientation.portrait)
+    }
+
+    public static func nativeCommand(_ event: PhoneInputEvent, width: Int, height: Int,
+                                     orientation: ScreenOrientation) -> DeviceCommand {
+        nativeCommand(event, width: width, height: height,
+                      orientation: phoneOrientation(orientation))
+    }
+
+    public static func nativeCommand(_ event: PhoneInputEvent, width: Int, height: Int,
+                                     orientation: PhoneScreenOrientation) -> DeviceCommand {
         func point(_ x: Double, _ y: Double) -> TargetPixelPoint {
-            TargetPixelPoint(x: x * Double(width), y: y * Double(height))
+            let native = orientation.nativePixelPoint(displayedX: x, displayedY: y,
+                                                      displayWidth: width, displayHeight: height)
+            return TargetPixelPoint(x: native.x, y: native.y)
         }
         switch event {
         case let .tap(x, y): return .tap(point(x, y))
@@ -126,6 +155,14 @@ public final class CellUseRuntime {
         case let .character(character): return .keyTap(.character(character), modifiers: [])
         case .releaseAll: return .releaseAllInput
         }
+    }
+
+    public static func nativePixelPoint(x: Double, y: Double, displayWidth: Int, displayHeight: Int,
+                                        orientation: ScreenOrientation) -> TargetPixelPoint {
+        let native = phoneOrientation(orientation).nativePixelPoint(displayedX: x, displayedY: y,
+                                                                    displayWidth: displayWidth,
+                                                                    displayHeight: displayHeight)
+        return TargetPixelPoint(x: native.x, y: native.y)
     }
 
     private func publish() { snapshot = runner.snapshot; onUpdate?(snapshot) }

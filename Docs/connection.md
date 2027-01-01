@@ -55,7 +55,7 @@ initializer if your app manages diagnostic retention.
 | `pairing(code:)` | Direct the user to Settings > Privacy & Security > Developer Mode and your app's advertised name. Display the temporary code when supplied. |
 | `chooseDevice(devices)` | Let the user select a saved device, then call `connection.connect(deviceID:)`. |
 | `connecting` | The controller is locating the paired device and opening its session. |
-| `checkingReadiness` | Wait for a fresh portrait screenshot and input readiness. |
+| `checkingReadiness` | Wait for a fresh screenshot in the current orientation and input readiness. |
 | `ready` | Enable your app's agent-run action. |
 | `needsAction(issue)` | Show `issue.message` and a retry or pairing action as appropriate. |
 | `stopping`, `idle` | Stop progress UI; offer Connect when idle. |

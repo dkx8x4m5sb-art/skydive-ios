@@ -10,6 +10,7 @@ import Foundation
 import Observation
 import PhoneProbeCore
 import CellUse
+import CellUseRuntime
 import UIKit
 import UserNotifications
 import Vision
@@ -22,7 +23,7 @@ final class ProbeModel {
     private(set) var pairedNow = false
     private(set) var justPairedDevice: DeviceSummary?
     var phoneReady: Bool {
-        canArmControlDemo && latestFrame?.metadata.orientation == .portrait && latestFrame != nil
+        canArmControlDemo && latestFrame != nil
     }
     private(set) var evidence = ProbeEvidence()
     private(set) var devices: [DeviceSummary] = []
@@ -130,7 +131,7 @@ final class ProbeModel {
     var agentHint: String {
         if let agentRun {
             if agentRun.demo != "calculator" {
-                return agentRun.active ? (agentRun.demo == "swipe" ? "Armed. Open the main Settings list in portrait now. Leave it untouched for 20 seconds." : "Armed. Open a blank Notes draft with its cursor active and English (US) keyboard. Leave it untouched for 20 seconds.") : "Inspect the control result below. Reconnect for the other test."
+                return agentRun.active ? (agentRun.demo == "swipe" ? "Armed. Open the main Settings list now. Leave it untouched for 20 seconds." : "Armed. Open a blank Notes draft with its cursor active and English (US) keyboard. Leave it untouched for 20 seconds.") : "Inspect the control result below. Reconnect for the other test."
             }
             return agentRun.active ? (extendedRun ? "Armed. Open Calculator at 0 now and leave it untouched for 110 seconds. The first decision waits until 60 seconds." : "Armed. Open Calculator at 0 now and leave it untouched for 25 seconds.") : "Inspect the runner result below. Reconnect for a new run."
         }
@@ -616,10 +617,6 @@ final class ProbeModel {
             blockSelfTap("noFrame", message: "No screen image has arrived yet. No tap was sent.")
             return
         }
-        guard frame.metadata.orientation == .portrait else {
-            blockSelfTap("notPortrait", message: "The captured screen is not in portrait orientation. Hold the phone upright and retry.")
-            return
-        }
         guard let normalizedPoint = geometry.normalizedCenter else {
             switch geometry.status {
             case .unavailable, .invalidBounds:
@@ -674,9 +671,10 @@ final class ProbeModel {
                 }
                 evidence.verifySelfScreen(generation: generation)
                 guard evidence.submitInput(generation: generation) else { return }
-                let point = TargetPixelPoint(
-                    x: Double(normalizedPoint.x) * Double(frame.image.width),
-                    y: Double(normalizedPoint.y) * Double(frame.image.height))
+                let point = CellUseRuntime.nativePixelPoint(
+                    x: Double(normalizedPoint.x), y: Double(normalizedPoint.y),
+                    displayWidth: frame.image.width, displayHeight: frame.image.height,
+                    orientation: frame.metadata.orientation)
                 pendingTargetActivation = true
                 probeDeadline = Date().addingTimeInterval(3)
                 try await session.command(.tap(point))
@@ -984,11 +982,11 @@ final class ProbeModel {
     }
 
     func selectTarget(frame: RemoteDisplayFrame, x: Double, y: Double) {
-        guard !backgrounded, agentRun == nil, !sequenceGate.active, frame.metadata.orientation == .portrait,
-              x.isFinite, y.isFinite, (0.03...0.75).contains(x), (0.42...0.90).contains(y),
+        guard !backgrounded, agentRun == nil, !sequenceGate.active,
+              x.isFinite, y.isFinite, (0.02...0.98).contains(x), (0.02...0.98).contains(y),
               let signature = ScreenMatch.signature(frame.image),
               ScreenMatch.compare(signature, signature).matches else {
-            message = "Select the center of 7 in a clear portrait Calculator image."
+            message = "Select the center of 7 in a clear Calculator image."
             return
         }
         disarmSelectedTap(status: "targetSelected")
@@ -1028,10 +1026,9 @@ final class ProbeModel {
               generation == evidence.generation, let reference = selectedSignature,
               let point = selectedPoint, let began = backgroundStartedAt else { return }
         let fresh = ProbeChecks.isFresh(receivedAt: frame.metadata.receivedAt, now: Date())
-        let portrait = frame.metadata.orientation == .portrait
         if selectedTap.commandAttempted {
             if selectedTap.commandAccepted, !selectedTap.afterImageReceived, selectedBackgroundEntry == began,
-               fresh, portrait, let accepted = selectedAcceptedAt,
+               fresh, let accepted = selectedAcceptedAt,
                frame.metadata.receivedAt.timeIntervalSince(accepted) >= 1 {
                 selectedResult = frame
                 selectedTap.afterImageReceived = true
@@ -1052,7 +1049,7 @@ final class ProbeModel {
         }
         let comparison = ScreenMatch.signature(frame.image).map { ScreenMatch.compare(reference, $0) }
         selectedTap.comparison = comparison
-        let eligible = fresh && portrait && inputReady
+        let eligible = fresh && inputReady
         let submit = selectedGate.observe(generation: generation, eligible: eligible, matches: comparison?.matches == true, backgroundSeconds: delay)
         selectedTap.matchingFrames = selectedGate.matchingFrames
         selectedTap.status = delay < selectedGate.timing.earliest ? "waitingForMinimumBackgroundTime" :
@@ -1065,8 +1062,11 @@ final class ProbeModel {
         selectedTap.status = "sendingSelectedTap"
         selectedBackgroundEntry = began
         do {
-            try await session.command(.tap(TargetPixelPoint(x: point.x * Double(frame.image.width),
-                                                           y: point.y * Double(frame.image.height))))
+            let target = CellUseRuntime.nativePixelPoint(
+                x: Double(point.x), y: Double(point.y),
+                displayWidth: frame.image.width, displayHeight: frame.image.height,
+                orientation: frame.metadata.orientation)
+            try await session.command(.tap(target))
             guard !Task.isCancelled, evidence.generation == generation else { return }
             selectedAcceptedAt = Date()
             selectedTap.commandAccepted = true
@@ -1112,8 +1112,7 @@ final class ProbeModel {
         let delay = ProcessInfo.processInfo.systemUptime - began
         let decision = sequenceGate.observe(generation: generation, backgroundSeconds: delay,
             frameTimestamp: frame.metadata.receivedAt.timeIntervalSinceReferenceDate,
-            eligible: ProbeChecks.isFresh(receivedAt: frame.metadata.receivedAt, now: now) &&
-                frame.metadata.orientation == .portrait && inputReady &&
+            eligible: ProbeChecks.isFresh(receivedAt: frame.metadata.receivedAt, now: now) && inputReady &&
                 frame.image.width == reference.image.width && frame.image.height == reference.image.height,
             afterAcceptance: sequenceAcceptedAt.map { frame.metadata.receivedAt.timeIntervalSince($0) >= 1 } ?? false,
             matchesZero: false, matchesSeven: false)
@@ -1142,8 +1141,11 @@ final class ProbeModel {
             sequence.actions[index].commandAttempted = true
             sequence.actions[index].commandBackgroundSeconds = ProcessInfo.processInfo.systemUptime - began
             do {
-                try await session.command(.tap(TargetPixelPoint(x: point.x * Double(frame.image.width),
-                                                               y: point.y * Double(frame.image.height))))
+                let target = CellUseRuntime.nativePixelPoint(
+                    x: Double(point.x), y: Double(point.y),
+                    displayWidth: frame.image.width, displayHeight: frame.image.height,
+                    orientation: frame.metadata.orientation)
+                try await session.command(.tap(target))
                 guard !Task.isCancelled, evidence.generation == generation else { return }
                 let acceptedDelay = ProcessInfo.processInfo.systemUptime - began
                 sequence.actions[index].commandAccepted = true
@@ -1162,11 +1164,13 @@ final class ProbeModel {
     }
 
     private func checkCalculator(_ frame: RemoteDisplayFrame, generation: UUID) async {
+        // CalculatorOCR/CalculatorScreen assume the portrait key grid; generic
+        // control, self-tap and user-selected tap paths work in any orientation.
         guard calculatorArmed, (!extendedRun || continuedWork.running),
               backgrounded, inputReady, !evidence.ended,
               !calculator.resultVerified, let began = backgroundStartedAt,
               ProcessInfo.processInfo.systemUptime - began >= 3,
-              frame.metadata.orientation == .portrait else { return }
+              CellUseRuntime.isPortrait(frame.metadata.orientation) else { return }
         if let sent = calculatorSentAt, Date().timeIntervalSince(sent) > 12 {
             calculator.status = "resultNotVerified"
             return
@@ -1219,9 +1223,11 @@ final class ProbeModel {
             calculator.status = "tapSubmitted"
             calculator.commandDelay = ProcessInfo.processInfo.systemUptime - began
             calculatorSentAt = Date()
-            try await session.command(.tap(TargetPixelPoint(
-                x: layout.sevenX * Double(frame.image.width),
-                y: layout.sevenY * Double(frame.image.height))))
+            let target = CellUseRuntime.nativePixelPoint(
+                x: layout.sevenX, y: layout.sevenY,
+                displayWidth: frame.image.width, displayHeight: frame.image.height,
+                orientation: frame.metadata.orientation)
+            try await session.command(.tap(target))
         } catch {
             if evidence.generation == generation {
                 calculator.status = calculator.commandSubmitted ? "commandFailed" : "recognitionFailed"

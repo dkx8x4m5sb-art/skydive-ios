@@ -4,6 +4,7 @@ import DeviceHubMedia
 import NetworkExtension
 
 enum GlideReconnectError: Error {
+    // `portrait` stays for compatibility with existing callers; phone control supports every orientation.
     case tunnel, unavailable, choose, pairing, network, portrait, busy
 }
 
@@ -75,9 +76,6 @@ enum GlideReconnectError: Error {
             if requested && !connecting && !hasSession { break }
             if requested && readyToStream { continue }
             try await Task.sleep(for:.milliseconds(40))
-        }
-        if hasSession, let frame = latestFrame, frame.metadata.orientation != .portrait {
-            throw GlideReconnectError.portrait
         }
         throw GlideReconnectError.unavailable
     }
