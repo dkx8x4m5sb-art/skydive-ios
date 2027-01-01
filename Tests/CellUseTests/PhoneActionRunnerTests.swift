@@ -179,7 +179,8 @@ func deliveryFailureOrTimeoutNeverRetries(timeout: Bool) throws {
     let third = runner.offer(landscapeFrame, inputReady: true, now: 9.5)
     #expect(third)
     #expect(runner.snapshot.observations.count == 2)
-    let landscapeCommand = try #require(runner.resolve(reply(landscapeFrame, .tap(x: 0.25, y: 0.75)), now: 9.6))
+    let proposedLandscape = runner.resolve(reply(landscapeFrame, .tap(x: 0.25, y: 0.75)), now: 9.6)
+    let landscapeCommand = try #require(proposedLandscape)
     #expect(landscapeCommand.orientation == .landscapeLeft)
     #expect(landscapeCommand.imageWidth == 2622 && landscapeCommand.imageHeight == 1206)
 }
