@@ -7,6 +7,7 @@ import DeviceHubMedia
 import DeviceHubPersistence
 import DeviceHubTransport
 import Foundation
+import NetworkExtension
 import Observation
 import PhoneProbeCore
 import CellUse
