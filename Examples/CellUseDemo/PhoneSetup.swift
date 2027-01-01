@@ -12,6 +12,7 @@ struct PhoneSetup: View {
     @State private var stage: Stage = .welcome
     @State private var work: Task<Void,Never>?
     @State private var issue = ""
+    @State private var detailText = ""
     @State private var openSettings = false
     @State private var retryPair = false
     @State private var tools = false
@@ -80,6 +81,12 @@ struct PhoneSetup: View {
                 VStack(spacing:10) {
                     Text(L10nKey(title)).font(.title.bold()).tracking(-0.6).accessibilityAddTraits(.isHeader)
                     Text(L10nKey(detail)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    if stage == .failed, !detailText.isEmpty {
+                        Text(verbatim: detailText)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal:false,vertical:true)
+                    }
                 }.multilineTextAlignment(.center)
                 if busy && !(stage == .pairing && model.pairingCode != nil) { ProgressView().accessibilityLabel(Text(L10nKey(title))) }
                 instructions
@@ -311,11 +318,16 @@ struct PhoneSetup: View {
         }
         if model.hasSession || model.connecting { await model.stop() }
         guard !Task.isCancelled else { return }
+        await model.refreshRouteDiagnostics()
         explain("Skydive couldn’t reach this iPhone. Keep Wi-Fi on, unlock your phone and check Local Network in Skydive’s settings.",settings:true)
     }
 
     private func fail(_ text:String,settings:Bool = false,pair:Bool = false) {
-        issue = text; openSettings = settings; retryPair = pair; stage = .failed
+        issue = text
+        detailText = model.failureDetailText()
+        openSettings = settings
+        retryPair = pair
+        stage = .failed
     }
 
     private func explain(_ fallback:String,settings:Bool = false,pair:Bool = false) {

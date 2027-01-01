@@ -945,6 +945,21 @@ final class ProbeModel {
         }
     }
 
+    /// Most recent routed-session failure as "code @ stage" for diagnostics.
+    func recentRouteFailure() -> String? {
+        guard let event = routeSnapshot.events.last(where: { $0.outcome == "failed" }),
+              let code = event.code else { return nil }
+        return "\(code) @ \(event.stage ?? "unknown")"
+    }
+
+    /// Compact diagnostic text shown under a failed phone check.
+    func failureDetailText() -> String {
+        var parts: [String] = []
+        if let failure = lastFailure { parts.append("DeviceHub.\(failure)") }
+        if let route = recentRouteFailure() { parts.append(route) }
+        return parts.joined(separator: " · ")
+    }
+
     private func fail(_ error: Error) {
         recordLifecycle(.sessionFailed)
         lastFailure = error as? DeviceHubError

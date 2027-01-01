@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.4
+
+- Show the underlying DeviceHub and native failure code/stage when a phone control test or reconnect fails, so loopback-VPN connection failures can be diagnosed precisely.
+
 ## 0.30.3
 
 - External loopback check now performs a real TCP handshake against 10.7.0.1:49152 instead of only checking the utun route, so an ineffective Shadowrocket reflection no longer reports "ready".

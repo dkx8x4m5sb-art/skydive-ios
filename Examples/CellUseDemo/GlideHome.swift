@@ -391,20 +391,27 @@ private struct SkydiveSettings: View {
         } catch is CancellationError {
             return
         } catch let failure as GlideReconnectError {
+            var text: String
             switch failure {
             case .loopback:
-                screenCheck = "No loopback VPN detected. Turn on Shadowrocket loopback routing and try again."
+                text = "No loopback VPN detected. Turn on Shadowrocket loopback routing and try again."
             case .loopbackUnreachable:
-                screenCheck = "Loopback route is active, but 10.7.0.1:49152 is unreachable. Check Shadowrocket loopback reflection."
+                text = "Loopback route is active, but 10.7.0.1:49152 is unreachable. Check Shadowrocket loopback reflection."
             case .pairing:
-                screenCheck = "No paired iPhone found. Open Phone control to pair again."
+                text = "No paired iPhone found. Open Phone control to pair again."
             case .unavailable:
-                screenCheck = "Found the iPhone but could not connect. Check Phone control and try again."
+                text = "Found the iPhone but could not connect. Check Phone control and try again."
             default:
-                screenCheck = "Couldn’t connect. Check Phone control and try again."
+                text = "Couldn’t connect. Check Phone control and try again."
             }
+            await model.refreshRouteDiagnostics()
+            let detail = model.failureDetailText()
+            screenCheck = detail.isEmpty ? text : "\(text) [\(detail)]"
         } catch {
-            screenCheck = "Couldn’t connect. Check Phone control and try again."
+            await model.refreshRouteDiagnostics()
+            let detail = model.failureDetailText()
+            let text = "Couldn’t connect. Check Phone control and try again."
+            screenCheck = detail.isEmpty ? text : "\(text) [\(detail)]"
         }
         if !model.closing && (model.hasSession || model.connecting) { await model.stop() }
     }
