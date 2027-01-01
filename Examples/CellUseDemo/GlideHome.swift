@@ -375,7 +375,7 @@ private struct SkydiveSettings: View {
         case .direct:
             return L10n("Wi-Fi Direct does not use the system VPN and can coexist with another VPN. Wi-Fi must stay on.")
         case .externalLoopback:
-            return L10n("External loopback uses Shadowrocket's existing tunnel. Turn on loopback routing in Shadowrocket and keep Wi-Fi on; Skydive does not create a VPN.")
+            return L10n("External loopback uses an existing 10.7.0.1 reflection tunnel. Shadowrocket 2.2.94+ removed this feature; if its settings have no “Include Route 10.7.0.1/32”, use Local VPN or a proxy with reflection. Wi-Fi is still required.")
         default:
             return L10n("The local VPN is used only for pairing and live sessions. It disconnects when a session ends so another VPN can use the slot. iOS allows only one VPN at a time.")
         }
@@ -400,7 +400,11 @@ private struct SkydiveSettings: View {
             case .pairing:
                 text = "No paired iPhone found. Open Phone control to pair again."
             case .unavailable:
-                text = "Found the iPhone but could not connect. Check Phone control and try again."
+                if model.routeMode == .externalLoopback, model.loopbackStatus.tcpReachable {
+                    text = "Connectivity check passed, but the connection still failed. Shadowrocket 2.2.94+ accepts 10.7.0.1 inside its tunnel without reaching the local service; this mode needs a proxy with 10.7.0.1 reflection."
+                } else {
+                    text = "Found the iPhone but could not connect. Check Phone control and try again."
+                }
             default:
                 text = "Couldn’t connect. Check Phone control and try again."
             }

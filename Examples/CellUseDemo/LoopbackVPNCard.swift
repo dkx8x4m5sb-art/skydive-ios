@@ -75,18 +75,23 @@ struct LoopbackVPNCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             if !status.active {
                 instructions(title: "Set up Shadowrocket loopback", steps: [
-                    "1. In Shadowrocket, enable “Include Route 10.7.0.1/32” (Settings → Other).",
+                    "1. In Shadowrocket, enable “Include Route 10.7.0.1/32” (Settings → Other). If that option is missing, this Shadowrocket version removed loopback reflection (2.2.94 and later).",
                     "2. In Tunnel, turn on “Force Route” and “Include Local Network”.",
                     "3. Turn off “Include All Networks”, “Include APNs” and “Include Cellular Services”.",
-                    "4. Return here and tap refresh.",
+                    "4. Return here and tap refresh. Without the 10.7.0.1/32 option, use Local VPN or a proxy that supports 10.7.0.1 reflection.",
                 ])
             } else if !status.ready {
                 instructions(title: "Fix Shadowrocket loopback reflection", steps: [
-                    "1. Use Shadowrocket 2.2.93; later versions removed the 10.7.0.1 reflection.",
+                    "1. Use Shadowrocket 2.2.93; later versions removed the 10.7.0.1 reflection and may accept connections without reaching the service.",
                     "2. Settings → Other → turn on “Include Route 10.7.0.1/32”, then reconnect the VPN.",
                     "3. Make sure no rule sends 10.7.0.1 to a proxy or REJECT, and no bypass-tun entry excludes 10.7.0.1.",
                     "4. If it still fails, switch Connection mode back to Local VPN.",
                 ])
+            } else if status.active && status.ready && status.tcpReachable {
+                Text("If the connection still fails while TCP looks reachable, Shadowrocket may be accepting it inside its tunnel without reaching the local service (versions after 2.2.93 do this). Switch to Local VPN or a proxy with 10.7.0.1 reflection.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)

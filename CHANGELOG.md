@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.5
+
+- Default new installs to the built-in Local VPN, since Shadowrocket 2.2.94+ no longer offers the 10.7.0.1/32 loopback switch.
+- Clarify in Settings and the loopback card that a missing “Include Route 10.7.0.1/32” option means the proxy version does not support reflection, and warn that newer Shadowrocket can accept TCP connections without forwarding them to the local service.
+- Recommend Local VPN or a proxy with 10.7.0.1 reflection (Loon, Egern, older Surge/Quantumult X) when the switch is unavailable.
+
 ## 0.30.4
 
 - Show the underlying DeviceHub and native failure code/stage when a phone control test or reconnect fails, so loopback-VPN connection failures can be diagnosed precisely.

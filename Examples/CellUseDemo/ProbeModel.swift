@@ -230,10 +230,10 @@ final class ProbeModel {
         (!extendedRun || (continuedWork.running && ProcessInfo.processInfo.systemUptime - runStartedAt <= 25))
     }
 
-    var routeMode: ConnectionRoute.Mode = .externalLoopback
+    var routeMode: ConnectionRoute.Mode = .localVPN
     var vpnPeer = "10.7.0.1"
-    private(set) var routeSnapshot = RouteDiagnostics.Snapshot(mode: .externalLoopback)
-    private(set) var routeMessage = "Enable Shadowrocket loopback routing, then keep Wi-Fi on for discovery."
+    private(set) var routeSnapshot = RouteDiagnostics.Snapshot(mode: .localVPN)
+    private(set) var routeMessage = "Keep LocalDevVPN enabled, then keep Wi-Fi on for discovery."
     private(set) var applyingRoute = false
     private(set) var loopbackStatus = LoopbackVPNStatus.detect()
 
@@ -323,9 +323,9 @@ final class ProbeModel {
         let savedMode = UserDefaults.standard.string(forKey: "probe.routeMode")
             .flatMap(ConnectionRoute.Mode.init(rawValue:))
         switch savedMode {
-        case .some(.localVPN): routeMode = .localVPN
+        case .some(.externalLoopback): routeMode = .externalLoopback
         case .some(.direct): routeMode = .direct
-        default: routeMode = .externalLoopback
+        default: routeMode = .localVPN
         }
         vpnPeer = routeMode == .direct ? "" : TunnelConfiguration.standard.deviceAddress
         refreshLoopbackStatus()
@@ -383,7 +383,7 @@ final class ProbeModel {
             case .direct:
                 message = "Wi-Fi 直连模式：不占用 VPN，需要保持 Wi-Fi 连接。"
             case .externalLoopback:
-                message = "外部回环 VPN 模式：请先在 Shadowrocket 开启回环网络。"
+                message = "外部回环需要代理支持 10.7.0.1 回流（Shadowrocket 2.2.93 或支持反射的工具）；没有该开关的版本请改用本地 VPN。"
             default:
                 message = "Keep LocalDevVPN enabled. Your saved pairing will be verified through the selected route."
             }

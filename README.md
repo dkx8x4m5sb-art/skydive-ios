@@ -17,7 +17,7 @@
 Skydive lets you talk to your iPhone across apps. It shares the screen and microphone with OpenAI, then translates the assistant’s commands into taps, swipes, typing, and Home presses. Once you’ve installed and paired the app, you can unplug the Mac.
 
 > [!NOTE]
-> **Unofficial iOS client · v0.30.4 · Build 80**<br>
+> **Unofficial iOS client · v0.30.5 · Build 81**<br>
 > This independent project has no affiliation with or endorsement from OpenAI or Apple. It requires a ChatGPT account with Skydive access. The connection is experimental, and service changes can break sign-in or live sessions.
 
 The app is localized in **English** and **Simplified Chinese (简体中文)**. Its interface follows the language chosen for the iPhone in iOS Settings; there is no separate in-app language switch.
@@ -26,7 +26,7 @@ The app is localized in **English** and **Simplified Chinese (简体中文)**. I
 
 Skydive needs a same-device loopback route to reach the iPhone’s developer services. **Settings → Connection mode** offers three choices:
 
-- **External loopback (Shadowrocket)** is the default for fresh installs. Skydive detects an existing loopback tunnel and does not create or replace a VPN configuration. In Shadowrocket enable **Include Route 10.7.0.1/32** (Settings → Other), turn on **Force Route** and **Include Local Network**, and turn off **Include All Networks**, **Include APNs** and **Include Cellular Services**. The Settings page shows **Loopback VPN Active / Not Detected**, the Device IP, the current interface list and a refresh button.
+- **External loopback** uses an existing 10.7.0.1 reflection tunnel supplied by another proxy and does not create a VPN configuration. Shadowrocket **2.2.93** exposes **Include Route 10.7.0.1/32** (Settings → Other); **2.2.94 and later removed that switch** and may accept connections inside the tunnel without reaching the local service. If the switch is missing, use **Local VPN** or another proxy with 10.7.0.1 reflection (for example Loon, Egern or older Surge/Quantumult X builds). With a supported proxy, enable the 10.7.0.1/32 route, reconnect the VPN and keep Wi-Fi on. The Settings page shows the route check, a TCP probe of 10.7.0.1:49152, the interface list and a refresh button.
 - **Local VPN** creates Skydive’s built-in tunnel only while pairing or during a live session, then disconnects when the session ends, setup closes or the app becomes idle so another VPN can use iOS’s single VPN slot.
 - **Wi-Fi Direct** does not create a VPN configuration and can coexist with another VPN.
 
