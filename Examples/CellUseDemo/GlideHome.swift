@@ -431,7 +431,7 @@ private struct SkydiveSettings: View {
                 Section {
                     let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "—"
                     let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "—"
-                    LabeledContent("Skydive",value:"\(version) (build \(build))")
+                    LabeledContent("Skydive",value:String(localized: "\(version) (build \(build))"))
                 } footer: {
                     Text("An unofficial client for personal use.")
                 }

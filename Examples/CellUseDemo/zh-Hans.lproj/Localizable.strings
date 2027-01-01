@@ -5,6 +5,7 @@
 "%.2f s" = "%.2f 秒";
 "%.2f%% used" = "已用 %.2f%%";
 "%@ left" = "剩余 %@";
+"%@ (build %@)" = "%@（构建 %@）";
 "%@ · %lld inputs accepted" = "%@ · 已接受 %lld 次输入";
 "%lld earlier events omitted" = "已省略 %lld 条较早事件";
 "%lld hour" = "%lld 小时";
