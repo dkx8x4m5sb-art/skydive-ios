@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.2
+
+- Add External loopback (Shadowrocket) connection mode that uses an existing loopback VPN without creating one.
+- Add Loopback VPN Active / Not Detected diagnostics with peer address, refresh control and interface list.
+- Default fresh installs to external loopback routing, with guidance for Shadowrocket tunnel settings.
+
 ## 0.30.1
 
 - Add Simplified Chinese localization for the app, Dynamic Island extension, permission prompts and shortcuts.

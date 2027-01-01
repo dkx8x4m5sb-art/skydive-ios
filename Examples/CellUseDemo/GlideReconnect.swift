@@ -4,7 +4,7 @@ import DeviceHubMedia
 import NetworkExtension
 
 enum GlideReconnectError: Error {
-    case tunnel, unavailable, choose, pairing, network, portrait, busy
+    case tunnel, loopback, unavailable, choose, pairing, network, portrait, busy
 }
 
 @MainActor extension ProbeModel {
@@ -27,10 +27,17 @@ enum GlideReconnectError: Error {
         // Stop already closed the transport. Keep the idle paired client.
         if hasSession || connecting || discoveryActive { await stop() }
         try Task.checkCancellation()
-        if routeMode == .localVPN {
+        switch routeMode {
+        case .localVPN:
             do { try await localConnection.connect(displayName:"Skydive") }
             catch { try Task.checkCancellation(); throw GlideReconnectError.tunnel }
-        } else {
+        case .externalLoopback:
+            // Use the utun supplied by Shadowrocket or another loopback VPN.
+            // Never create or replace a VPN configuration in this mode.
+            localConnection.disconnect()
+            refreshLoopbackStatus()
+            guard loopbackStatus.active else { throw GlideReconnectError.loopback }
+        default:
             // Direct routing uses the Bonjour-resolved Wi-Fi endpoint and
             // must not touch the system's single VPN slot.
             localConnection.disconnect()

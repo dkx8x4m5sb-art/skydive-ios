@@ -124,6 +124,7 @@ struct GlideHome: View {
                 switch error as? GlideReconnectError {
                 case .pairing, .choose: setup = true
                 case .tunnel: problem = "Skydive couldn’t start its local VPN. Check for another active VPN and try again."
+                case .loopback: problem = "No loopback VPN detected. Turn on Shadowrocket loopback routing and try again."
                 case .network: problem = "Check Wi-Fi and Skydive’s Local Network permission, then try again."
                 case .portrait: problem = "Hold your iPhone upright and tap Start again."
                 case .busy: problem = "Phone control is busy. Try again in a moment."
@@ -368,6 +369,17 @@ private struct SkydiveSettings: View {
         }
     }
 
+    private var connectionModeNote: String {
+        switch model.routeMode {
+        case .direct:
+            return L10n("Wi-Fi Direct does not use the system VPN and can coexist with another VPN. Wi-Fi must stay on.")
+        case .externalLoopback:
+            return L10n("External loopback uses Shadowrocket's existing tunnel. Turn on loopback routing in Shadowrocket and keep Wi-Fi on; Skydive does not create a VPN.")
+        default:
+            return L10n("The local VPN is used only for pairing and live sessions. It disconnects when a session ends so another VPN can use the slot. iOS allows only one VPN at a time.")
+        }
+    }
+
     private func runPhoneCheck() async {
         defer { checkingPhone = false }
         screenCheck = "Checking screen capture…"
@@ -395,6 +407,7 @@ private struct SkydiveSettings: View {
                         Task { await model.setRouteMode(mode) }
                     })) {
                         Text("Local VPN").tag(ConnectionRoute.Mode.localVPN)
+                        Text("External loopback (Shadowrocket)").tag(ConnectionRoute.Mode.externalLoopback)
                         Text("Wi-Fi Direct").tag(ConnectionRoute.Mode.direct)
                     }.pickerStyle(.inline)
                     if model.routeMode == .localVPN {
@@ -408,11 +421,22 @@ private struct SkydiveSettings: View {
                 } header: {
                     Text("Connection mode")
                 } footer: {
-                    Text(model.routeMode == .direct
-                        ? "Wi-Fi Direct does not use the system VPN and can coexist with another VPN. Wi-Fi must stay on."
-                        : "The local VPN is used only for pairing and live sessions. It disconnects when a session ends so another VPN can use the slot. iOS allows only one VPN at a time.")
+                    Text(connectionModeNote)
                 }
                 .disabled(model.pairing || model.connecting || model.closing || model.applyingRoute)
+                if model.routeMode == .externalLoopback {
+                    Section {
+                        LoopbackVPNCard(status: model.loopbackStatus,
+                                        peer: model.vpnPeer.isEmpty ? "10.7.0.1" : model.vpnPeer,
+                                        onRefresh: { model.refreshLoopbackStatus() })
+                            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                            .listRowBackground(Color.clear)
+                    } header: {
+                        Text("Loopback VPN check")
+                    } footer: {
+                        Text("Skydive uses the loopback VPN already running in Shadowrocket and does not create another VPN configuration. Wi-Fi is still required.")
+                    }
+                }
                 Section {
                     Button { destination = .phone } label: {
                         Label("Phone control",systemImage:"iphone")
@@ -487,6 +511,7 @@ private struct SkydiveSettings: View {
             .disabled(checkingPhone)
             .interactiveDismissDisabled(checkingPhone)
             .task(id:checkingPhone) { if checkingPhone { await runPhoneCheck() } }
+            .task { model.refreshLoopbackStatus() }
             .navigationTitle("Settings")
             .toolbar { Button("Done") { dismiss() }.disabled(checkingPhone) }
             .sheet(item:$destination, onDismiss: {

@@ -118,6 +118,7 @@ struct PhoneSetup: View {
         }
         .interactiveDismissDisabled(busy)
         .onAppear {
+            model.refreshLoopbackStatus()
             if model.phoneReady { stage = .ready }
             else if model.localConnection.status == .connected && model.initialized && !model.hasSession {
                 if model.devices.isEmpty { stage = .pair }
@@ -143,13 +144,23 @@ struct PhoneSetup: View {
         switch stage {
         case .welcome, .starting:
             VStack(spacing:18) {
-                item("network","Local network","Tap Allow so Skydive can find this iPhone.")
-                if model.routeMode == .localVPN {
-                    item("shield","VPN configuration","Tap Allow to connect Skydive to this phone. This can replace another active VPN. Your regular internet traffic stays outside Skydive.")
-                } else {
-                    item("wifi","Wi-Fi direct","Keeps Wi-Fi on and allows Local Network. Skydive does not create or use a VPN.")
+                VStack(spacing:18) {
+                    item("network","Local network","Tap Allow so Skydive can find this iPhone.")
+                    switch model.routeMode {
+                    case .localVPN:
+                        item("shield","VPN configuration","Tap Allow to connect Skydive to this phone. This can replace another active VPN. Your regular internet traffic stays outside Skydive.")
+                    case .externalLoopback:
+                        item("checkmark.shield","Loopback VPN","Use the loopback tunnel already enabled in Shadowrocket. Skydive does not create or replace a VPN.")
+                    default:
+                        item("wifi","Wi-Fi direct","Keeps Wi-Fi on and allows Local Network. Skydive does not create or use a VPN.")
+                    }
+                }.card()
+                if model.routeMode == .externalLoopback {
+                    LoopbackVPNCard(status: model.loopbackStatus,
+                                    peer: model.vpnPeer.isEmpty ? "10.7.0.1" : model.vpnPeer,
+                                    onRefresh: { model.refreshLoopbackStatus() })
                 }
-            }.card()
+            }
         case .pair, .pairing:
             if let code = model.pairingCode, stage == .pairing {
                 Text(code).font(.system(size:40,weight:.bold,design:.monospaced))
@@ -228,13 +239,21 @@ struct PhoneSetup: View {
         work = Task {
             if model.hasSession || model.agentRun != nil || model.initialized { await model.stop() }
             guard !Task.isCancelled else { return }
-            if model.routeMode == .localVPN {
+            switch model.routeMode {
+            case .localVPN:
                 do { try await model.localConnection.connect(displayName:"Skydive") }
                 catch {
                     if !Task.isCancelled { fail("Allow Skydive to add a VPN configuration. If another VPN is active, pause it first.") }
                     return
                 }
-            } else {
+            case .externalLoopback:
+                model.localConnection.disconnect()
+                model.refreshLoopbackStatus()
+                guard model.loopbackStatus.active else {
+                    if !Task.isCancelled { fail("No loopback VPN detected. Turn on Shadowrocket loopback routing, then try again.") }
+                    return
+                }
+            default:
                 model.localConnection.disconnect()
             }
             guard !Task.isCancelled else { return }

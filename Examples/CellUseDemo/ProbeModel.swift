@@ -230,11 +230,16 @@ final class ProbeModel {
         (!extendedRun || (continuedWork.running && ProcessInfo.processInfo.systemUptime - runStartedAt <= 25))
     }
 
-    var routeMode: ConnectionRoute.Mode = .localVPN
+    var routeMode: ConnectionRoute.Mode = .externalLoopback
     var vpnPeer = "10.7.0.1"
-    private(set) var routeSnapshot = RouteDiagnostics.Snapshot(mode: .localVPN)
-    private(set) var routeMessage = "Enable LocalDevVPN, then keep Wi-Fi on for discovery."
+    private(set) var routeSnapshot = RouteDiagnostics.Snapshot(mode: .externalLoopback)
+    private(set) var routeMessage = "Enable Shadowrocket loopback routing, then keep Wi-Fi on for discovery."
     private(set) var applyingRoute = false
+    private(set) var loopbackStatus = LoopbackVPNStatus.detect()
+
+    func refreshLoopbackStatus() {
+        loopbackStatus = LoopbackVPNStatus.detect(peer: vpnPeer.isEmpty ? "10.7.0.1" : vpnPeer)
+    }
 
     struct TransportEvent: Encodable {
         let sequence: UInt64
@@ -317,8 +322,13 @@ final class ProbeModel {
         guard !initialized else { return }
         let savedMode = UserDefaults.standard.string(forKey: "probe.routeMode")
             .flatMap(ConnectionRoute.Mode.init(rawValue:))
-        routeMode = savedMode == .direct ? .direct : .localVPN
+        switch savedMode {
+        case .some(.localVPN): routeMode = .localVPN
+        case .some(.direct): routeMode = .direct
+        default: routeMode = .externalLoopback
+        }
         vpnPeer = routeMode == .direct ? "" : TunnelConfiguration.standard.deviceAddress
+        refreshLoopbackStatus()
         await configureClient()
     }
 
@@ -332,6 +342,7 @@ final class ProbeModel {
         vpnPeer = mode == .direct ? "" : TunnelConfiguration.standard.deviceAddress
         UserDefaults.standard.set(routeMode.rawValue, forKey: "probe.routeMode")
         UserDefaults.standard.set(vpnPeer, forKey: "probe.vpnPeer")
+        refreshLoopbackStatus()
         await applyRoute()
     }
 
@@ -368,9 +379,14 @@ final class ProbeModel {
                 diagnostics: diagnostics.recorder, pairingPersistence: persistence)
             devices = try await client!.pairedDevices()
             initialized = true
-            message = routeMode == .direct
-                ? "Wi-Fi 直连模式：不占用 VPN，需要保持 Wi-Fi 连接。"
-                : "Keep LocalDevVPN enabled. Your saved pairing will be verified through the selected route."
+            switch routeMode {
+            case .direct:
+                message = "Wi-Fi 直连模式：不占用 VPN，需要保持 Wi-Fi 连接。"
+            case .externalLoopback:
+                message = "外部回环 VPN 模式：请先在 Shadowrocket 开启回环网络。"
+            default:
+                message = "Keep LocalDevVPN enabled. Your saved pairing will be verified through the selected route."
+            }
             await refreshRouteDiagnostics()
             startDiscovery()
         } catch {
@@ -387,7 +403,7 @@ final class ProbeModel {
         applyingRoute = true
         defer { applyingRoute = false }
         await availability.stop()
-        if routeMode == .direct { localConnection.disconnect() }
+        if routeMode != .localVPN { localConnection.disconnect() }
         client = nil
         initialized = false
         discoveryStarts = 0
@@ -400,6 +416,7 @@ final class ProbeModel {
     }
 
     func refreshRouteDiagnostics() async {
+        refreshLoopbackStatus()
         guard let routeDiagnostics else { return }
         let snapshot = await routeDiagnostics.snapshot()
         // An older client may still finish a verification while a route changes.
@@ -412,10 +429,19 @@ final class ProbeModel {
         } else {
             switch snapshot.path {
             case .direct: routeMessage = "Wi-Fi 直连模式：不占用 VPN，需要保持 Wi-Fi 连接。"
-            case .tunnel: routeMessage = "VPN route detected. Waiting for pair verification…"
-            case .localAddress: routeMessage = "That is an interface address. Use LocalDevVPN’s Device IP, not Tunnel IP."
-            case .otherInterface: routeMessage = "Traffic is not using the VPN. Enable LocalDevVPN and check Device IP."
-            case .unavailable: routeMessage = "Waiting for discovery. Keep Wi-Fi and LocalDevVPN enabled."
+            case .tunnel:
+                routeMessage = routeMode == .externalLoopback
+                    ? "Loopback VPN detected. Waiting for pair verification…"
+                    : "VPN route detected. Waiting for pair verification…"
+            case .localAddress: routeMessage = "That is an interface address. Use the loopback Device IP, not the tunnel IP."
+            case .otherInterface:
+                routeMessage = routeMode == .externalLoopback
+                    ? "Traffic to 10.7.0.1 is not using the loopback VPN. Enable Shadowrocket loopback routing."
+                    : "Traffic is not using the VPN. Enable LocalDevVPN and check Device IP."
+            case .unavailable:
+                routeMessage = routeMode == .externalLoopback
+                    ? "No loopback VPN detected. Start Shadowrocket loopback first."
+                    : "Waiting for discovery. Keep Wi-Fi and LocalDevVPN enabled."
             }
         }
     }
@@ -751,6 +777,7 @@ final class ProbeModel {
             evidence.stage(.background, generation: evidence.generation)
             if !streamingAudio && (!extendedRun || !continuedWork.running) { beginBackgroundLease() }
         } else if !isBackground {
+            refreshLoopbackStatus()
             if returnedFromBackground { agentRun?.cancel("returnedToForeground") }
             if returnedFromBackground { stopSequence("returnedToForegroundBeforeCompletion") }
             if returnedFromBackground, selectedGate.armed { disarmSelectedTap(status: "returnedBeforeTap") }

@@ -5,6 +5,10 @@ import Foundation
 public struct ConnectionRoute: Sendable, Equatable {
     public enum Mode: String, Codable, CaseIterable, Sendable {
         case localVPN
+        /// Uses a loopback VPN supplied by another app (for example Shadowrocket).
+        /// The route still targets the configured peer, but this app never
+        /// creates or starts a VPN configuration of its own.
+        case externalLoopback
         case vpnAdvertisedPort
         case direct
     }
@@ -41,6 +45,6 @@ public struct ConnectionRoute: Sendable, Equatable {
     }
 
     public func port(advertised: UInt16) -> UInt16 {
-        mode == .localVPN ? 49152 : advertised
+        mode == .localVPN || mode == .externalLoopback ? 49152 : advertised
     }
 }

@@ -21,3 +21,9 @@ func vpnPeerRejectsAmbiguousOrNonPrivateDestinations(_ input: String) {
     #expect(route.peerBytes.isEmpty)
     #expect(route.port(advertised: 54321) == 54321)
 }
+
+@Test func externalLoopbackUsesLoopbackPeerAndFixedPort() throws {
+    let route = try ConnectionRoute(mode: .externalLoopback, peer: "10.7.0.1")
+    #expect(route.peerBytes == [10, 7, 0, 1])
+    #expect(route.port(advertised: 54321) == 49152)
+}
