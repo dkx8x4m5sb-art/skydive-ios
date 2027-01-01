@@ -20,6 +20,8 @@ Skydive lets you talk to your iPhone across apps. It shares the screen and micro
 > **Unofficial iOS client · v0.30.0 · Build 76**<br>
 > This independent project has no affiliation with or endorsement from OpenAI or Apple. It requires a ChatGPT account with Skydive access. The connection is experimental, and service changes can break sign-in or live sessions.
 
+The app is localized in **English** and **Simplified Chinese (简体中文)**. Its interface follows the language chosen for the iPhone in iOS Settings; there is no separate in-app language switch.
+
 ## First session
 
 | | On your iPhone |
