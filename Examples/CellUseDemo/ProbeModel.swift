@@ -430,9 +430,13 @@ final class ProbeModel {
             switch snapshot.path {
             case .direct: routeMessage = "Wi-Fi 直连模式：不占用 VPN，需要保持 Wi-Fi 连接。"
             case .tunnel:
-                routeMessage = routeMode == .externalLoopback
-                    ? "Loopback VPN detected. Waiting for pair verification…"
-                    : "VPN route detected. Waiting for pair verification…"
+                if routeMode == .externalLoopback {
+                    routeMessage = loopbackStatus.tcpReachable
+                        ? "Loopback VPN detected. Waiting for pair verification…"
+                        : "Loopback route is active, but 10.7.0.1:49152 is unreachable. Check Shadowrocket loopback reflection."
+                } else {
+                    routeMessage = "VPN route detected. Waiting for pair verification…"
+                }
             case .localAddress: routeMessage = "That is an interface address. Use the loopback Device IP, not the tunnel IP."
             case .otherInterface:
                 routeMessage = routeMode == .externalLoopback

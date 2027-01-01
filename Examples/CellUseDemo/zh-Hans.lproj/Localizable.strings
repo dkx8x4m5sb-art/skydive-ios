@@ -453,3 +453,17 @@
 "Loopback VPN detected. Waiting for pair verification…" = "已检测到回环 VPN，正在等待配对验证…";
 "Traffic to 10.7.0.1 is not using the loopback VPN. Enable Shadowrocket loopback routing." = "发往 10.7.0.1 的流量未经过回环 VPN。请开启 Shadowrocket 回环路由。";
 "No loopback VPN detected. Start Shadowrocket loopback first." = "未检测到回环 VPN。请先启动 Shadowrocket 回环网络。";
+"Loopback route is active, but 10.7.0.1:49152 did not answer a TCP handshake." = "路由已进入回环 VPN，但 10.7.0.1:49152 未响应 TCP 握手。";
+"Reachable" = "可达";
+"Refused" = "被拒绝";
+"Timed out" = "超时";
+"Unreachable" = "不可达";
+"Not checked" = "未检测";
+"Fix Shadowrocket loopback reflection" = "修复 Shadowrocket 回环反射";
+"1. Use Shadowrocket 2.2.93; later versions removed the 10.7.0.1 reflection." = "1. 请使用 Shadowrocket 2.2.93；后续版本已移除 10.7.0.1 回环反射。";
+"2. Settings → Other → turn on “Include Route 10.7.0.1/32”, then reconnect the VPN." = "2. 在“设置 → 其他”中开启“包含路由 10.7.0.1/32”，然后重新连接 VPN。";
+"3. Make sure no rule sends 10.7.0.1 to a proxy or REJECT, and no bypass-tun entry excludes 10.7.0.1." = "3. 确认没有规则把 10.7.0.1 指向代理或 REJECT，也没有 bypass-tun 条目排除 10.7.0.1。";
+"4. If it still fails, switch Connection mode back to Local VPN." = "4. 如果仍然失败，请把连接方式切回“本地 VPN”。";
+"Loopback route is active, but 10.7.0.1:49152 is unreachable. Check Shadowrocket loopback reflection." = "回环路由已生效，但 10.7.0.1:49152 不可达。请检查 Shadowrocket 的回环反射。";
+"No paired iPhone found. Open Phone control to pair again." = "未发现已配对的 iPhone。请打开“手机控制”重新配对。";
+"Found the iPhone but could not connect. Check Phone control and try again." = "已发现 iPhone 但无法连接。请检查“手机控制”后重试。";

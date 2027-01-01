@@ -253,6 +253,10 @@ struct PhoneSetup: View {
                     if !Task.isCancelled { fail("No loopback VPN detected. Turn on Shadowrocket loopback routing, then try again.") }
                     return
                 }
+                guard model.loopbackStatus.tcpReachable else {
+                    if !Task.isCancelled { fail("Loopback route is active, but 10.7.0.1:49152 is unreachable. Check Shadowrocket loopback reflection.") }
+                    return
+                }
             default:
                 model.localConnection.disconnect()
             }

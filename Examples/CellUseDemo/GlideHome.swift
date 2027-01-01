@@ -125,6 +125,7 @@ struct GlideHome: View {
                 case .pairing, .choose: setup = true
                 case .tunnel: problem = "Skydive couldn’t start its local VPN. Check for another active VPN and try again."
                 case .loopback: problem = "No loopback VPN detected. Turn on Shadowrocket loopback routing and try again."
+                case .loopbackUnreachable: problem = "Loopback route is active, but 10.7.0.1:49152 is unreachable. Check Shadowrocket loopback reflection."
                 case .network: problem = "Check Wi-Fi and Skydive’s Local Network permission, then try again."
                 case .portrait: problem = "Hold your iPhone upright and tap Start again."
                 case .busy: problem = "Phone control is busy. Try again in a moment."
@@ -387,6 +388,21 @@ private struct SkydiveSettings: View {
             try await model.restorePhone()
             try Task.checkCancellation()
             screenCheck = "Screen capture is working."
+        } catch is CancellationError {
+            return
+        } catch let failure as GlideReconnectError {
+            switch failure {
+            case .loopback:
+                screenCheck = "No loopback VPN detected. Turn on Shadowrocket loopback routing and try again."
+            case .loopbackUnreachable:
+                screenCheck = "Loopback route is active, but 10.7.0.1:49152 is unreachable. Check Shadowrocket loopback reflection."
+            case .pairing:
+                screenCheck = "No paired iPhone found. Open Phone control to pair again."
+            case .unavailable:
+                screenCheck = "Found the iPhone but could not connect. Check Phone control and try again."
+            default:
+                screenCheck = "Couldn’t connect. Check Phone control and try again."
+            }
         } catch {
             screenCheck = "Couldn’t connect. Check Phone control and try again."
         }

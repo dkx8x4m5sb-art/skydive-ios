@@ -3,24 +3,37 @@ import UIKit
 
 /// Mirrors the loopback-VPN diagnostic shown before phone control is used:
 /// active / not detected, the peer address, a refresh control and the current
-/// IPv4 interface list.
+/// IPv4 interface list. It also probes TCP 49152 because a route through utun
+/// alone does not prove that Shadowrocket reflects traffic back to this iPhone.
 struct LoopbackVPNCard: View {
     let status: LoopbackVPNStatus
     let peer: String
     let onRefresh: () -> Void
 
+    private var host: String {
+        peer.split(separator: "/").first.map(String.init) ?? peer
+    }
+
+    private var title: String {
+        status.active ? "Loopback VPN Active" : "Loopback VPN Not Detected"
+    }
+
+    private var subtitle: String {
+        if status.ready { return "RSD tunnel ready — Skydive can connect." }
+        if status.active { return "Loopback route is active, but 10.7.0.1:49152 did not answer a TCP handshake." }
+        return "Turn on Shadowrocket loopback routing before connecting."
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: status.active ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
+                Image(systemName: status.ready ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
                     .font(.title2)
-                    .foregroundStyle(status.active ? Color.green : Color.orange)
+                    .foregroundStyle(status.ready ? Color.green : Color.orange)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(status.active ? "Loopback VPN Active" : "Loopback VPN Not Detected")
+                    Text(L10nKey(title))
                         .font(.headline)
-                    Text(status.active
-                        ? "RSD tunnel ready — Skydive can connect."
-                        : "Turn on Shadowrocket loopback routing before connecting.")
+                    Text(L10nKey(subtitle))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -46,27 +59,52 @@ struct LoopbackVPNCard: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Refresh loopback VPN check")
             }
+            HStack(spacing: 8) {
+                Image(systemName: status.tcpReachable ? "checkmark.circle.fill" : "xmark.circle.fill")
+                    .foregroundStyle(status.tcpReachable ? Color.green : Color.orange)
+                Text(verbatim: "TCP \(host):\(String(LoopbackVPNStatus.servicePort))")
+                    .font(.caption.monospaced())
+                Spacer(minLength: 6)
+                Text(L10nKey(status.tcp.label))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(status.tcpReachable ? Color.green : Color.orange)
+            }
             Text(status.interfaceSummary)
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if !status.active {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Set up Shadowrocket loopback")
-                        .font(.subheadline.weight(.semibold))
-                    Text("1. In Shadowrocket, enable “Include Route 10.7.0.1/32” (Settings → Other).")
-                    Text("2. In Tunnel, turn on “Force Route” and “Include Local Network”.")
-                    Text("3. Turn off “Include All Networks”, “Include APNs” and “Include Cellular Services”.")
-                    Text("4. Return here and tap refresh.")
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                instructions(title: "Set up Shadowrocket loopback", steps: [
+                    "1. In Shadowrocket, enable “Include Route 10.7.0.1/32” (Settings → Other).",
+                    "2. In Tunnel, turn on “Force Route” and “Include Local Network”.",
+                    "3. Turn off “Include All Networks”, “Include APNs” and “Include Cellular Services”.",
+                    "4. Return here and tap refresh.",
+                ])
+            } else if !status.ready {
+                instructions(title: "Fix Shadowrocket loopback reflection", steps: [
+                    "1. Use Shadowrocket 2.2.93; later versions removed the 10.7.0.1 reflection.",
+                    "2. Settings → Other → turn on “Include Route 10.7.0.1/32”, then reconnect the VPN.",
+                    "3. Make sure no rule sends 10.7.0.1 to a proxy or REJECT, and no bypass-tun entry excludes 10.7.0.1.",
+                    "4. If it still fails, switch Connection mode back to Local VPN.",
+                ])
             }
         }
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func instructions(title: String, steps: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10nKey(title))
+                .font(.subheadline.weight(.semibold))
+            ForEach(steps, id: \.self) { step in
+                Text(L10nKey(step))
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
     }
 }

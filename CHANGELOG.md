@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.3
+
+- External loopback check now performs a real TCP handshake against 10.7.0.1:49152 instead of only checking the utun route, so an ineffective Shadowrocket reflection no longer reports "ready".
+- The Loopback VPN card shows the TCP probe result and troubleshooting steps when the route is active but the service is unreachable.
+- Phone control test and session start now report distinct errors for "no loopback VPN", "route active but 10.7.0.1:49152 unreachable", "no paired device" and "connect timeout".
+
 ## 0.30.2
 
 - Add External loopback (Shadowrocket) connection mode that uses an existing loopback VPN without creating one.

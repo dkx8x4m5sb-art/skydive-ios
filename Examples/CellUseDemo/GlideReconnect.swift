@@ -4,7 +4,7 @@ import DeviceHubMedia
 import NetworkExtension
 
 enum GlideReconnectError: Error {
-    case tunnel, loopback, unavailable, choose, pairing, network, portrait, busy
+    case tunnel, loopback, loopbackUnreachable, unavailable, choose, pairing, network, portrait, busy
 }
 
 @MainActor extension ProbeModel {
@@ -37,6 +37,10 @@ enum GlideReconnectError: Error {
             localConnection.disconnect()
             refreshLoopbackStatus()
             guard loopbackStatus.active else { throw GlideReconnectError.loopback }
+            // A route into utun is not enough: the loopback endpoint must
+            // also complete a TCP handshake, otherwise Shadowrocket is not
+            // reflecting 10.7.0.1 back to this iPhone.
+            guard loopbackStatus.tcpReachable else { throw GlideReconnectError.loopbackUnreachable }
         default:
             // Direct routing uses the Bonjour-resolved Wi-Fi endpoint and
             // must not touch the system's single VPN slot.
