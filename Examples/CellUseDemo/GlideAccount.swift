@@ -3,7 +3,7 @@ import Security
 
 struct GlideError: LocalizedError {
     let message: String
-    init(_ message: String) { self.message = message }
+    init(_ message: String) { self.message = NSLocalizedString(message, comment: "") }
     var errorDescription: String? { message }
 }
 
@@ -78,7 +78,7 @@ struct SessionVault {
             throw GlideError("Your sign-in expired. Connect ChatGPT again.")
         }
         guard status == 200, let json = try JSONSerialization.jsonObject(with:data) as? [String:Any] else {
-            throw GlideError("Sign-in failed (HTTP \(status)). Check device code access in ChatGPT settings.")
+            throw GlideError(String(localized: "Sign-in failed (HTTP \(status)). Check device code access in ChatGPT settings."))
         }
         return json
     }
@@ -272,7 +272,7 @@ struct SessionVault {
         guard status == 200 || status == 201,
               let json = try JSONSerialization.jsonObject(with:data) as? [String:Any],
               let transport = json["transport"] as? [String:Any], let answer = transport["sdp"] as? String else {
-            throw GlideError("Skydive declined the session (HTTP \(status)). Check access and usage limits. The unofficial protocol may have changed.")
+            throw GlideError(String(localized: "Skydive declined the session (HTTP \(status)). Check access and usage limits. The unofficial protocol may have changed."))
         }
         return answer
     }

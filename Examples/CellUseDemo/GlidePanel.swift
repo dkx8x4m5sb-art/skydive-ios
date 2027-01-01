@@ -34,8 +34,8 @@ struct GlidePanel: View {
                 .font(.callout.bold())
             if let run = model.agentRun {
                 Text("\(run.report.runner.status.rawValue.capitalized) · \(run.report.runner.acceptedInputCount) inputs accepted").bold()
-                if let reason = run.report.runner.stopReason { Text(reason) }
-                Text(model.glideStatus)
+                if let reason = run.report.runner.stopReason { Text(L10nKey(reason)) }
+                Text(L10nKey(model.glideStatus))
                 Text("Close this sheet and reconnect to run another task.")
             } else {
                 Button {

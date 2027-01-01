@@ -120,7 +120,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
 
     private func deliverFallbackNotification(_ preview: SessionNote, hidden: Bool) {
         let title = SessionActivity.alertTitle(for:preview.kind,hidden:hidden)
-        let body = hidden ? "Open Skydive to read the reply." : preview.text
+        let body = hidden ? L10n("Open Skydive to read the reply.") : preview.text
         Task {
             let center = UNUserNotificationCenter.current()
             let settings = await center.notificationSettings()

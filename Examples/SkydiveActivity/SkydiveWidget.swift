@@ -32,15 +32,15 @@ private struct Badge: View {
                     HStack(spacing:6) {
                         Text("Skydive").font(.headline)
                         if let note = context.state.feedbackNote, note.needsAlert {
-                            Text(context.state.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(LocalizedStringKey(context.state.title)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         }
                     }
                     if let issue = context.state.issue {
-                        Text(issue.title).font(.subheadline).foregroundStyle(.secondary)
+                        Text(LocalizedStringKey(issue.title)).font(.subheadline).foregroundStyle(.secondary)
                     } else if let note = context.state.feedbackNote, note.needsAlert {
                         Text(verbatim:note.text).font(.subheadline).lineLimit(3).privacySensitive()
                     } else {
-                        Text(context.state.sharingActive ? "Sharing screen and microphone" : context.state.title)
+                        Text(LocalizedStringKey(context.state.sharingActive ? "Sharing screen and microphone" : context.state.title))
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
@@ -53,13 +53,13 @@ private struct Badge: View {
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing:3) {
                         Text("Skydive").font(.headline)
-                        Text(context.state.title).font(.caption).foregroundStyle(.secondary)
+                        Text(LocalizedStringKey(context.state.title)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment:.leading,spacing:4) {
                         if let issue = context.state.issue {
-                            Text(issue.hint).font(.caption).foregroundStyle(.secondary)
+                            Text(LocalizedStringKey(issue.hint)).font(.caption).foregroundStyle(.secondary)
                         }
                         if case .feedback(let note) = context.state.phase {
                             Text(verbatim:note.text)
@@ -75,7 +75,7 @@ private struct Badge: View {
             } compactTrailing: {
                 if context.state.issue != nil {
                     Image(systemName:"exclamationmark.circle").foregroundStyle(.orange)
-                        .accessibilityLabel(context.state.title)
+                        .accessibilityLabel(Text(LocalizedStringKey(context.state.title)))
                 } else if let note = context.state.feedbackNote, note.needsAlert {
                     HStack(spacing:3) {
                         if note.kind == .done {

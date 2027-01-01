@@ -78,10 +78,10 @@ struct PhoneSetup: View {
                     .background(LinearGradient(colors:[.cyan,.blue,.indigo],startPoint:.topLeading,endPoint:.bottomTrailing),in:Circle())
                     .shadow(color:.blue.opacity(0.2),radius:14,y:7).accessibilityHidden(true)
                 VStack(spacing:10) {
-                    Text(title).font(.title.bold()).tracking(-0.6).accessibilityAddTraits(.isHeader)
-                    Text(detail).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    Text(L10nKey(title)).font(.title.bold()).tracking(-0.6).accessibilityAddTraits(.isHeader)
+                    Text(L10nKey(detail)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 }.multilineTextAlignment(.center)
-                if busy && !(stage == .pairing && model.pairingCode != nil) { ProgressView().accessibilityLabel(title) }
+                if busy && !(stage == .pairing && model.pairingCode != nil) { ProgressView().accessibilityLabel(Text(L10nKey(title))) }
                 instructions
             }.padding(.horizontal,24).padding(.vertical,20).frame(maxWidth:.infinity)
         }
@@ -95,7 +95,7 @@ struct PhoneSetup: View {
         .navigationTitle("Phone setup").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement:.cancellationAction) {
-                Button(busy || stage == .choose ? "Cancel" : "Close") {
+                Button(L10nKey(busy || stage == .choose ? "Cancel" : "Close")) {
                     if busy || stage == .choose { disconnect() }
                     dismiss()
                 }
@@ -185,8 +185,8 @@ struct PhoneSetup: View {
         HStack(alignment:.top,spacing:12) {
             Image(systemName:icon).font(.title3).foregroundStyle(.blue).frame(width:26)
             VStack(alignment:.leading,spacing:4) {
-                Text(name).font(.headline)
-                Text(body).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Text(L10nKey(name)).font(.headline)
+                Text(L10nKey(body)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
@@ -205,7 +205,7 @@ struct PhoneSetup: View {
 
     private func primary(_ text:String, action:@escaping ()->Void) -> some View {
         Button(action:action) {
-            Text(text).font(.headline).frame(maxWidth:.infinity,minHeight:56)
+            Text(L10nKey(text)).font(.headline).frame(maxWidth:.infinity,minHeight:56)
                 .foregroundStyle(.white).background(Color(red:0.14,green:0.35,blue:0.88),in:RoundedRectangle(cornerRadius:20))
         }.disabled(model.closing)
     }

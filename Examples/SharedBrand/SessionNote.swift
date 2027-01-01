@@ -32,7 +32,7 @@ struct SessionNote: Codable, Hashable, Sendable {
     }
 
     func islandPreview(hidden: Bool) -> SessionNote {
-        if hidden && needsAlert { return SessionNote(kind,"Message") ?? preview }
+        if hidden && needsAlert { return SessionNote(kind,String(localized: "Message")) ?? preview }
         return preview
     }
 

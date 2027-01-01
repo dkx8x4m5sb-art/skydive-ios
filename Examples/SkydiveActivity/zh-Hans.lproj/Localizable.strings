@@ -1,0 +1,34 @@
+/* Simplified Chinese for the Skydive Live Activity extension. */
+
+"Skydive" = "Skydive";
+"Reply" = "回复";
+"Done" = "完成";
+"Needs help" = "需要帮助";
+"Working" = "正在处理";
+"Connecting" = "正在连接";
+"Listening" = "正在聆听";
+"Sharing paused" = "共享已暂停";
+"Waiting for the screen" = "正在等待屏幕";
+"Waiting for touch control" = "正在等待触控";
+"Rotate your iPhone" = "请旋转 iPhone";
+"Checking this action" = "正在检查此操作";
+"No sound detected" = "未检测到声音";
+"Paused · Mic muted" = "已暂停 · 麦克风静音";
+"Paused · Audio interrupted" = "已暂停 · 音频被中断";
+"Phone disconnected" = "手机已断开连接";
+"Connection lost" = "连接已丢失";
+"Confirmation needed" = "需要确认";
+"Unlock your iPhone and keep the screen on." = "请解锁 iPhone 并保持屏幕常亮。";
+"If control doesn’t return, reconnect in Skydive." = "如果控制未恢复，请在 Skydive 中重新连接。";
+"Hold your iPhone upright to continue." = "请竖持 iPhone 以继续。";
+"Wait for the check to finish." = "请等待检查完成。";
+"Check your microphone and audio input." = "请检查麦克风和音频输入。";
+"Open Skydive to unmute and resume." = "打开 Skydive 取消静音并继续。";
+"Resume in Skydive when your audio is available." = "音频可用后请在 Skydive 中继续。";
+"Open Skydive to reconnect this iPhone." = "打开 Skydive 重新连接这台 iPhone。";
+"Check your network and start another session." = "请检查网络并开始新会话。";
+"Review the action on your iPhone before continuing." = "继续前请在 iPhone 上检查该操作。";
+"Sharing screen and microphone" = "正在共享屏幕和麦克风";
+"Microphone level" = "麦克风音量";
+"%lld of 8" = "8 级中的 %lld 级";
+"Message" = "消息";

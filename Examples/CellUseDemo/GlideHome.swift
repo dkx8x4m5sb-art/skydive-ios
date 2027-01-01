@@ -164,10 +164,10 @@ struct GlideHome: View {
                     .scaleEffect(reduceMotion ? 1 : (live.streaming ? 1.055 : (live.active || reconnect != nil ? 0.96 : 1)))
                     .animation(reduceMotion ? nil : .spring(duration:0.45,bounce:0.19),value:live.streaming)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.22),value:live.active || reconnect != nil)
-                Text(title).font(.system(size:30,weight:.bold)).tracking(-0.9).padding(.top,compact ? 16 : 40)
+                Text(L10nKey(title)).font(.system(size:30,weight:.bold)).tracking(-0.9).padding(.top,compact ? 16 : 40)
                     .contentTransition(.opacity)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.2),value:title)
-                Text(verbatim:subtitle)
+                Text(L10nKey(subtitle))
                     .lineLimit(live.note == nil ? nil : 3)
                     .privacySensitive(live.note != nil)
                     .contentTransition(.opacity)
@@ -198,15 +198,15 @@ struct GlideHome: View {
                     Button {
                         if live.paused { live.resumeFromButton(model) } else { live.pause() }
                     } label: {
-                        Label(live.needsUnmute ? "Unmute and resume" : live.paused ? "Resume" : "Pause",systemImage:live.paused ? "play.fill" : "pause.fill")
+                        Label(L10nKey(live.needsUnmute ? "Unmute and resume" : live.paused ? "Resume" : "Pause"),systemImage:live.paused ? "play.fill" : "pause.fill")
                             .font(.subheadline.weight(.semibold)).padding(.horizontal,20).frame(minHeight:46)
                             .background(.white.opacity(0.85),in:Capsule())
                     }.buttonStyle(.plain).padding(.top,22)
                 }
                 if !live.active && !account.busy && reconnect == nil {
-                    if !problem.isEmpty { Text(problem).foregroundStyle(.red).padding(.top,16) }
+                    if !problem.isEmpty { Text(L10nKey(problem)).foregroundStyle(.red).padding(.top,16) }
                     else if !live.message.isEmpty && account.signedIn {
-                        Text(live.message).font(.subheadline).foregroundStyle(.secondary).padding(.top,14)
+                        Text(L10nKey(live.message)).font(.subheadline).foregroundStyle(.secondary).padding(.top,14)
                     }
                 }
                 Spacer(minLength:compact ? 16 : 40)
@@ -221,7 +221,7 @@ struct GlideHome: View {
                         else if reconnect == nil && !account.busy && account.signedIn && canStart {
                             Image(systemName:"waveform").font(.title3.weight(.semibold))
                         }
-                        Text(actionTitle).font(.headline)
+                        Text(L10nKey(actionTitle)).font(.headline)
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal,20).padding(.vertical,15)
@@ -411,7 +411,7 @@ private struct SkydiveSettings: View {
                         }
                     }
                     if !screenCheck.isEmpty {
-                        Label(screenCheck,systemImage:"iphone").font(.subheadline)
+                        Label(L10nKey(screenCheck),systemImage:"iphone").font(.subheadline)
                     }
                 } footer: {
                     Text("Tests screen capture on this iPhone using the local VPN. No ChatGPT session starts.")
@@ -472,8 +472,8 @@ private struct RunDetails: View {
     @State private var confirmDelete = false
 
     private func label(_ index: Int) -> String {
-        let stamp = history[index].startedAt?.formatted(date:.abbreviated,time:.standard) ?? "Earlier run"
-        return index == 0 ? "Latest · " + stamp : stamp
+        let stamp = history[index].startedAt?.formatted(date:.abbreviated,time:.standard) ?? L10n("Earlier run")
+        return index == 0 ? String(localized: "Latest · \(stamp)") : stamp
     }
     @Environment(\.dismiss) private var dismiss
     @State private var failed = false
@@ -487,9 +487,9 @@ private struct RunDetails: View {
                             ForEach(usage.windows.indices,id:\.self) { i in
                                 let window = usage.windows[i]
                                 VStack(alignment:.leading,spacing:5) {
-                                    LabeledContent(window.label,value:window.remaining + " left")
+                                    LabeledContent(window.label,value:String(localized: "\(window.remaining) left"))
                                     ProgressView(value:100-window.used_percent,total:100)
-                                    Text("Resets " + Date(timeIntervalSince1970:Double(window.reset_at)).formatted(date:.abbreviated,time:.shortened))
+                                    Text("Resets \(Date(timeIntervalSince1970:Double(window.reset_at)).formatted(date:.abbreviated,time:.shortened))")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }
@@ -510,7 +510,7 @@ private struct RunDetails: View {
                         if let last = helps.last {
                             let resumed = run.actions.contains { $0.atMs > last.atMs && $0.result == .accepted }
                             LabeledContent("Help shown",value:String(helps.count))
-                            LabeledContent("Input after last Help",value:resumed ? "Yes" : "None")
+                            LabeledContent("Input after last Help",value:resumed ? L10n("Yes") : L10n("None"))
                         }
                         if let last = run.performance?.lastInputMs {
                             LabeledContent("Time after last input",value:String(format:"%.1f s",Double(max(0,run.durationMs-last))/1000))
@@ -525,8 +525,8 @@ private struct RunDetails: View {
                         if let changes = run.usageChange, !changes.isEmpty {
                             ForEach(changes.indices,id:\.self) { i in
                                 let change = changes[i]
-                                let label = change.seconds == 604800 ? "Weekly" : "\(change.seconds/3600) hour"
-                                LabeledContent(label,value:change.points == 0 ? "No visible change" : String(format:"%.2f%% used",change.points))
+                                let label = change.seconds == 604800 ? String(localized: "Weekly") : String(localized: "\(change.seconds/3600) hour")
+                                LabeledContent(label,value:change.points == 0 ? String(localized: "No visible change") : String(format:String(localized: "%.2f%% used"),change.points))
                             }
                         } else if measuring && selected == 0 { Text("Checking account change…").foregroundStyle(.secondary) }
                         else { Text("No comparable usage readings yet.").foregroundStyle(.secondary) }
@@ -545,10 +545,10 @@ private struct RunDetails: View {
                                 LabeledContent("Audio packets sent",value:String(packets))
                                 LabeledContent("Video packets sent",value:String(perf.videoPackets ?? 0))
                                 if let signal = perf.signalDetected {
-                                    LabeledContent("WebRTC signal",value:signal ? "Detected" : "Silent")
+                                    LabeledContent("WebRTC signal",value:signal ? L10n("Detected") : L10n("Silent"))
                                 }
                                 if let signal = perf.microphoneSignal {
-                                    LabeledContent("Microphone signal",value:signal ? "Detected" : "Silent")
+                                    LabeledContent("Microphone signal",value:signal ? L10n("Detected") : L10n("Silent"))
                                 }
                                 if let count = perf.audioRestarts {
                                     LabeledContent("Microphone retries",value:String(count))
@@ -573,14 +573,14 @@ private struct RunDetails: View {
                         footer: { Text("Frame processing includes resizing and duplicate checks. Input timing excludes startup and the final voice reply.") }
                     }
                     Section("Session") {
-                        LabeledContent("End reason",value:run.end?.rawValue ?? "Incomplete report")
+                        LabeledContent("End reason",value:L10n(run.end?.rawValue ?? "Incomplete report"))
                         if let code = run.serviceCode {
                             LabeledContent("Service error",value:code)
                             if let matched = run.errorReferencesLastReply {
-                                LabeledContent("Error references last reply",value:matched ? "Yes" : "No")
+                                LabeledContent("Error references last reply",value:matched ? L10n("Yes") : L10n("No"))
                             }
                             if let ms = run.errorAfterReplyMs {
-                                LabeledContent(ms < 0 ? "Error before reply" : "Error after reply",value:"\(abs(ms)) ms")
+                                LabeledContent(ms < 0 ? L10n("Error before reply") : L10n("Error after reply"),value:"\(abs(ms)) ms")
                             }
                             if let ms = run.errorQueueMs { LabeledContent("Error queued",value:"\(ms) ms") }
                         }
@@ -635,15 +635,15 @@ private struct RunEventRow: View {
     var body: some View {
         VStack(alignment:.leading,spacing:4) {
             HStack {
-                Text(action.notice?.rawValue.capitalized ?? action.kind.rawValue.capitalized)
+                Text(L10n(action.notice?.rawValue.capitalized ?? action.kind.rawValue.capitalized))
                     .font(.subheadline.weight(.medium))
-                if let scroll = action.scroll { Text(scroll.rawValue).font(.caption) }
+                if let scroll = action.scroll { Text(L10n(scroll.rawValue)).font(.caption) }
                 Spacer()
                 Text(String(format:"%.2f s",Double(action.atMs)/1000)).monospacedDigit()
             }
             if action.notice == nil {
-                Text("\(action.result.rawValue) · \(action.durationMs) ms")
-                if let link = action.link { Text(link.label) }
+                Text(L10n(action.result.rawValue) + " · \(action.durationMs) ms")
+                if let link = action.link { Text(L10n(link.label)) }
                 if let pickup = action.pickupMs, let service = action.serviceMs {
                     Text("Pickup \(pickup) ms · App service \(service) ms")
                 }

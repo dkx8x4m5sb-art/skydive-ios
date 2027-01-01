@@ -28,7 +28,7 @@ struct MicrophoneCheck: View {
     var body: some View {
         VStack(spacing:24) {
             Image(systemName:running ? "waveform" : "mic").font(.system(size:52)).foregroundStyle(.blue)
-            Text(result).font(.title3.weight(.medium)).multilineTextAlignment(.center)
+            Text(L10nKey(result)).font(.title3.weight(.medium)).multilineTextAlignment(.center)
             ProgressView(value:min(1,peak * 8)).accessibilityLabel("Peak microphone level")
             Button(muted ? "Unmute and test" : running ? "Stop test" : "Test microphone") {
                 if muted {
