@@ -18,8 +18,6 @@ async fn run_png_input_probe(
         IndigoHidClient::connect_rsd(adapter, handshake)).await?;
     let mut orientation = stage(INPUT_TIMEOUT, orientation_service_connection_failed(),
         OrientationServiceClient::connect_rsd(adapter, handshake)).await?;
-    let initial_orientation = stage(INPUT_TIMEOUT, orientation_state_failed(),
-        orientation.current_orientation()).await?;
     let keyboard_service_id = stage(INPUT_TIMEOUT, input_service_connection_failed(),
         universal_hid.create_keyboard_service(&KeyboardServiceConfiguration::default())).await?;
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -28,7 +26,15 @@ async fn run_png_input_probe(
     let mut cleanup = InputCleanupState::default();
     let deadline = tokio::time::sleep(Duration::from_secs(120));
     tokio::pin!(deadline);
+    let mut current_orientation = stage(INPUT_TIMEOUT, orientation_state_failed(),
+        orientation.current_orientation()).await?;
     let result = 'probe: loop {
+        // Refresh the device-reported orientation for every frame so landscape
+        // left/right and mid-session rotation are mapped correctly. Keep the
+        // last known orientation if a refresh fails.
+        if let Ok(updated) = orientation.current_orientation().await {
+            current_orientation = updated;
+        }
         let capture = async {
             let dimensions = capture_screenshot(readiness, adapter, handshake, emitter).await?;
             let mut geometry = DhDisplayGeometry {
@@ -37,8 +43,7 @@ async fn run_png_input_probe(
                 non_flat_orientation: DhOrientation::Unknown as u32,
                 orientation_locked: 0, reserved: [0; 7],
             };
-            // This portrait-only experiment rejects rotated frames in the app.
-            update_geometry_orientation(&mut geometry, &initial_orientation)?;
+            update_geometry_orientation(&mut geometry, &current_orientation)?;
             emitter.display_geometry(geometry)?;
             emitter.phase(DhConnectionPhase::Ready, DhSessionState::Connected)?;
             tokio::time::sleep(Duration::from_secs(1)).await;

@@ -357,6 +357,22 @@ for path in (context, live + 'DeviceHubNativeSessionExecutor.swift'):
     assert 'avConference' not in source
     changes[path] = (original, source)
 
+change('Packages/DeviceHubKit/Sources/DeviceHubTransport/RemoteSessionOperation.swift', [(
+    """        case let .screenshot(screenshot):
+            let image = try decode(screenshot)
+            let orientation: ScreenOrientation =
+                screenshot.pixelSize.height >= screenshot.pixelSize.width
+                    ? .portrait
+                    : .landscapeLeft
+""",
+    """        case let .screenshot(screenshot):
+            let image = try decode(screenshot)
+            let orientation: ScreenOrientation =
+                displayGeometry?.orientation ?? (screenshot.pixelSize.height >= screenshot.pixelSize.width
+                    ? .portrait
+                    : .landscapeLeft)
+""")])
+
 patch = ''.join(''.join(difflib.unified_diff(old.splitlines(keepends=True), new.splitlines(keepends=True),
     fromfile='a/' + path, tofile='b/' + path)) for path, (old, new) in changes.items())
 destination = root / 'Patches/devicehub-media-diagnostics.patch'

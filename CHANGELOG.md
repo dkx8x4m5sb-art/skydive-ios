@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33.0
+
+- Fix landscape touch mapping: the native screenshot probe now refreshes the device-reported orientation every frame, and screenshot metadata uses that display orientation instead of inferring landscape-left from pixel dimensions. Landscape right and mid-session rotation now map taps to the native portrait digitizer correctly.
+- Reduce screenshot-probe interval from 65 ms to 16 ms for lower control latency.
+
 ## 0.32.0
 
 - Remove local control restrictions: click/drag anywhere on screen, any mouse button, multi-click, long press, and arbitrary continuous scroll distances instead of fixed steps.
