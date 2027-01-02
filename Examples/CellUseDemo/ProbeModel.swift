@@ -136,11 +136,10 @@ final class ProbeModel {
             return agentRun.active ? (extendedRun ? "Armed. Open Calculator at 0 now and leave it untouched for 110 seconds. The first decision waits until 60 seconds." : "Armed. Open Calculator at 0 now and leave it untouched for 25 seconds.") : "Inspect the runner result below. Reconnect for a new run."
         }
         if selectedPoint == nil { return "Capture Calculator at 0 and select the 7 key first." }
-        if extendedRun && (!continuedWork.running || ProcessInfo.processInfo.systemUptime - runStartedAt > 25) {
-            return "Start a fresh Extended run, then arm within 25 seconds."
+        if extendedRun && !continuedWork.running {
+            return "Start a fresh Extended run, then arm the agent demo."
         }
         if !hasSession || evidence.ended { return "Target saved. Connect again, then arm the agent demo." }
-        if !inputReady { return "Waiting for input readiness." }
         return "Ready for the agent demo: tap, wait, tap, finish. Open Calculator at 0 after arming."
     }
     func armAgentDemo() {
@@ -151,7 +150,7 @@ final class ProbeModel {
         armRuntime(session: session, agent: agent, provider: "ScriptedPhoneAgent.tapWaitTapFinish", demo: "calculator")
     }
     var canArmControlDemo: Bool {
-        !extendedRun && agentRun == nil && hasSession && inputReady && !backgrounded && !evidence.ended &&
+        !extendedRun && agentRun == nil && hasSession && !evidence.ended &&
         !selectedGate.attempted && !selectedGate.armed && sequenceGate.stage == .idle
     }
     var glideStatus = ""
@@ -209,7 +208,6 @@ final class ProbeModel {
         if sequenceGate.stage == .stopped { return "Sequence stopped: \(sequenceGate.stopReason ?? "unknown"). Reconnect to try again." }
         if extendedRun { return "This quick test uses normal Connect. Stop, retry discovery, then Connect." }
         if !hasSession || evidence.ended { return "Target saved. Reconnect with normal Connect, then arm two taps." }
-        if !inputReady { return "Waiting for input readiness." }
         return "Arm two taps, then open Calculator at 0 for 15 seconds. Screenshots are captured between taps; their contents do not gate the next action."
     }
 
@@ -219,15 +217,11 @@ final class ProbeModel {
         if selectedGate.attempted { return "This run already attempted its one tap. Inspect the after-image or start a new run." }
         if selectedGate.armed { return extendedRun ? "Armed. Open Calculator at 0 now; leave it untouched for 90 seconds." : "Armed. Open Calculator at 0 for 15 seconds." }
         if !hasSession || evidence.ended { return "Target saved. Start an Extended run for the 60-second test." }
-        if extendedRun && ProcessInfo.processInfo.systemUptime - runStartedAt > 25 {
-            return "Too late to arm within this run's two-minute limit. Stop, retry discovery, then start Extended run again."
-        }
-        if !inputReady { return "Waiting for the input channel to become ready." }
         return extendedRun ? "Arm now, then open Calculator at 0 for 90 seconds. The tap waits at least 60 continuous background seconds." : "Target saved. Choose Extended run above for the delayed test, or arm here for a short test."
     }
     var canArmSelectedTap: Bool {
-        agentRun == nil && hasSession && inputReady && !evidence.ended && !backgrounded && selectedSignature != nil && !selectedGate.attempted && !selectedGate.armed && sequenceGate.stage == .idle &&
-        (!extendedRun || (continuedWork.running && ProcessInfo.processInfo.systemUptime - runStartedAt <= 25))
+        agentRun == nil && hasSession && !evidence.ended && selectedSignature != nil && !selectedGate.attempted && !selectedGate.armed && sequenceGate.stage == .idle &&
+        (!extendedRun || continuedWork.running)
     }
 
     var routeMode: ConnectionRoute.Mode = .localVPN
@@ -601,16 +595,8 @@ final class ProbeModel {
         let geometry = target.measure()
         targetGeometryStatus = geometry.status
         targetVisibleAtLastAttempt = geometry.status == .valid
-        guard !backgrounded else {
-            blockSelfTap("backgrounded", message: "Return to cell-use before testing. No tap was sent.")
-            return
-        }
         guard let session else {
             blockSelfTap("noSession", message: "Connect to this iPhone first. No tap was sent.")
-            return
-        }
-        guard inputReady else {
-            blockSelfTap("inputNotReady", message: "The input channel is not ready. No tap was sent.")
             return
         }
         guard let frame = latestFrame else {
@@ -652,10 +638,6 @@ final class ProbeModel {
                 guard !Task.isCancelled, evidence.generation == generation else { return }
                 guard matches else {
                     blockSelfTap("markerNotFound", message: "The captured image does not contain this run’s marker. No tap was sent.")
-                    return
-                }
-                guard !backgrounded, inputReady else {
-                    blockSelfTap("readinessChanged", message: "The app or input channel became unavailable during verification. No tap was sent.")
                     return
                 }
                 guard ProbeChecks.isFresh(receivedAt: frame.metadata.receivedAt, now: Date()) else {
@@ -982,8 +964,8 @@ final class ProbeModel {
     }
 
     func selectTarget(frame: RemoteDisplayFrame, x: Double, y: Double) {
-        guard !backgrounded, agentRun == nil, !sequenceGate.active,
-              x.isFinite, y.isFinite, (0.02...0.98).contains(x), (0.02...0.98).contains(y),
+        guard agentRun == nil, !sequenceGate.active,
+              x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y),
               let signature = ScreenMatch.signature(frame.image),
               ScreenMatch.compare(signature, signature).matches else {
             message = "Select the center of 7 in a clear Calculator image."
@@ -1022,7 +1004,7 @@ final class ProbeModel {
     }
 
     private func checkSelectedTap(_ frame: RemoteDisplayFrame, generation: UUID) async {
-        guard sequenceGate.stage == .idle, backgrounded, !evidence.ended, (!extendedRun || continuedWork.running),
+        guard sequenceGate.stage == .idle, !evidence.ended, (!extendedRun || continuedWork.running),
               generation == evidence.generation, let reference = selectedSignature,
               let point = selectedPoint, let began = backgroundStartedAt else { return }
         let fresh = ProbeChecks.isFresh(receivedAt: frame.metadata.receivedAt, now: Date())
@@ -1049,7 +1031,7 @@ final class ProbeModel {
         }
         let comparison = ScreenMatch.signature(frame.image).map { ScreenMatch.compare(reference, $0) }
         selectedTap.comparison = comparison
-        let eligible = fresh && inputReady
+        let eligible = fresh
         let submit = selectedGate.observe(generation: generation, eligible: eligible, matches: comparison?.matches == true, backgroundSeconds: delay)
         selectedTap.matchingFrames = selectedGate.matchingFrames
         selectedTap.status = delay < selectedGate.timing.earliest ? "waitingForMinimumBackgroundTime" :
@@ -1103,8 +1085,8 @@ final class ProbeModel {
     }
 
     private func checkSequence(_ frame: RemoteDisplayFrame, generation: UUID) async {
-        guard sequenceGate.active, backgrounded, !evidence.ended, !extendedRun,
-              generation == evidence.generation, let reference = selectedReference,
+        guard sequenceGate.active, !evidence.ended, !extendedRun,
+              generation == evidence.generation,
               let point = selectedPoint, let began = backgroundStartedAt else { return }
         if let entry = sequenceBackgroundEntry, entry != began { stopSequence("backgroundVisitChanged"); return }
         sequenceBackgroundEntry = began
@@ -1112,8 +1094,7 @@ final class ProbeModel {
         let delay = ProcessInfo.processInfo.systemUptime - began
         let decision = sequenceGate.observe(generation: generation, backgroundSeconds: delay,
             frameTimestamp: frame.metadata.receivedAt.timeIntervalSinceReferenceDate,
-            eligible: ProbeChecks.isFresh(receivedAt: frame.metadata.receivedAt, now: now) && inputReady &&
-                frame.image.width == reference.image.width && frame.image.height == reference.image.height,
+            eligible: ProbeChecks.isFresh(receivedAt: frame.metadata.receivedAt, now: now),
             afterAcceptance: sequenceAcceptedAt.map { frame.metadata.receivedAt.timeIntervalSince($0) >= 1 } ?? false,
             matchesZero: false, matchesSeven: false)
         syncSequence()
@@ -1151,7 +1132,7 @@ final class ProbeModel {
                 sequence.actions[index].commandAccepted = true
                 sequence.actions[index].acceptedBackgroundSeconds = acceptedDelay
                 sequenceAcceptedAt = Date()
-                if !backgrounded || backgroundStartedAt != began { stopSequence("returnedDuringDelivery") }
+                if backgroundStartedAt != began { stopSequence("returnedDuringDelivery") }
                 sequenceGate.acknowledge(generation: generation, step: step, accepted: true, backgroundSeconds: acceptedDelay)
             } catch {
                 guard evidence.generation == generation else { return }
@@ -1164,13 +1145,10 @@ final class ProbeModel {
     }
 
     private func checkCalculator(_ frame: RemoteDisplayFrame, generation: UUID) async {
-        // CalculatorOCR/CalculatorScreen assume the portrait key grid; generic
-        // control, self-tap and user-selected tap paths work in any orientation.
         guard calculatorArmed, (!extendedRun || continuedWork.running),
-              backgrounded, inputReady, !evidence.ended,
-              !calculator.resultVerified, let began = backgroundStartedAt,
-              ProcessInfo.processInfo.systemUptime - began >= 3,
-              CellUseRuntime.isPortrait(frame.metadata.orientation) else { return }
+              !evidence.ended, !calculator.resultVerified,
+              let began = backgroundStartedAt,
+              ProcessInfo.processInfo.systemUptime - began >= 3 else { return }
         if let sent = calculatorSentAt, Date().timeIntervalSince(sent) > 12 {
             calculator.status = "resultNotVerified"
             return
@@ -1180,8 +1158,8 @@ final class ProbeModel {
             let reading = try await Task.detached {
                 try CalculatorOCR.read(frame.image)
             }.value
-            guard !Task.isCancelled, evidence.generation == generation, backgrounded,
-                  calculatorArmed, (!extendedRun || continuedWork.running), !evidence.ended, inputReady else { return }
+            guard !Task.isCancelled, evidence.generation == generation,
+                  calculatorArmed, (!extendedRun || continuedWork.running), !evidence.ended else { return }
             calculator.recognition = reading.diagnostics
             calculator.recognitionDurationSeconds = ProcessInfo.processInfo.systemUptime - recognitionStarted
             guard ProbeChecks.isFresh(receivedAt: frame.metadata.receivedAt, now: Date()) else {

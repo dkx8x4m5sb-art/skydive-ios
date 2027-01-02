@@ -30,6 +30,18 @@ import Testing
     #expect(PhoneScreenOrientation.allCases.count == 4)
 }
 
+@Test func screenOrientationClampsFiniteOutOfRangeCoordinates() {
+    let low = PhoneScreenOrientation.portrait.nativePixelPoint(displayedX: -0.5, displayedY: 1.5,
+        displayWidth: 100, displayHeight: 200)
+    #expect(low.x == 0 && low.y == 200)
+    let high = PhoneScreenOrientation.portrait.nativePixelPoint(displayedX: 2, displayedY: -3,
+        displayWidth: 100, displayHeight: 200)
+    #expect(high.x == 100 && high.y == 0)
+    let landscape = PhoneScreenOrientation.landscapeLeft.nativePixelPoint(displayedX: -0.5, displayedY: 1.5,
+        displayWidth: 200, displayHeight: 100)
+    #expect(landscape.x == 0 && landscape.y == 0)
+}
+
 @Test func screenOrientationPassesNonFiniteCoordinatesThroughWithoutCrashing() {
     let nan = PhoneScreenOrientation.landscapeLeft.nativeNormalizedPoint(displayedX: 0.25, displayedY: .nan)
     #expect(nan.x.isNaN && nan.y == 0.25)

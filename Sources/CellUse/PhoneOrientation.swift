@@ -27,8 +27,12 @@ public enum PhoneScreenOrientation: String, Codable, Sendable, CaseIterable {
     public func nativePixelPoint(displayedX: Double, displayedY: Double,
                                  displayWidth: Int, displayHeight: Int) -> (x: Double, y: Double) {
         let native = nativeNormalizedPoint(displayedX: displayedX, displayedY: displayedY)
+        func clamped(_ value: Double) -> Double {
+            guard value.isFinite else { return value }
+            return min(max(value, 0), 1)
+        }
         let nativeWidth = isPortrait ? displayWidth : displayHeight
         let nativeHeight = isPortrait ? displayHeight : displayWidth
-        return (x: native.x * Double(nativeWidth), y: native.y * Double(nativeHeight))
+        return (x: clamped(native.x) * Double(nativeWidth), y: clamped(native.y) * Double(nativeHeight))
     }
 }

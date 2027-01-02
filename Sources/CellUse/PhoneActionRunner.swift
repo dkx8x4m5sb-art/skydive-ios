@@ -18,7 +18,6 @@ public struct PhoneActionRunner {
         public var requiredFrames = 2
         public init() {}
         var valid: Bool {
-            maximumInputs > 0 && maximumInputs <= 100 && maximumTaps > 0 && maximumTaps <= 100 && maximumDecisions > 0 && maximumDecisions <= 200 &&
             requiredFrames > 0 && requiredFrames <= 10 &&
             [runTimeout, decisionTimeout, deliveryTimeout, frameTimeout, maximumFrameAge,
              maximumDecisionFrameAge, initialDelay, afterTapDelay].allSatisfy { $0.isFinite && $0 > 0 }
@@ -118,10 +117,7 @@ public struct PhoneActionRunner {
         if let lastFrameTime, frame.capturedAt <= lastFrameTime { snapshot.consecutiveFrames = 0; return false }
         lastFrameTime = frame.capturedAt
         if let dimensions, dimensions.0 != frame.width || dimensions.1 != frame.height {
-            guard dimensions.0 == frame.height, dimensions.1 == frame.width else {
-                stop("screenDimensionsChanged"); return false
-            }
-            // A width/height swap is a rotation: restart frame accumulation.
+            // Any size change (including a rotation) restarts frame accumulation.
             self.dimensions = (frame.width, frame.height)
             snapshot.status = .observing
             snapshot.consecutiveFrames = 0
@@ -131,7 +127,6 @@ public struct PhoneActionRunner {
         snapshot.status = .observing
         snapshot.consecutiveFrames += 1
         guard snapshot.consecutiveFrames >= configuration.requiredFrames else { return false }
-        guard snapshot.observations.count < configuration.maximumDecisions else { stop("decisionLimit"); return false }
         pending = frame
         snapshot.status = .deciding
         deadline = now + configuration.decisionTimeout
@@ -158,8 +153,6 @@ public struct PhoneActionRunner {
         switch decision.action {
         case .tap, .swipe, .typeText:
             if let error = decision.action.inputValidationError { stop(error); return nil }
-            guard snapshot.inputs.count < configuration.maximumInputs else { stop("inputLimit"); return nil }
-            if case .tap = decision.action, snapshot.taps.count >= configuration.maximumTaps { stop("tapLimit"); return nil }
             snapshot.observations[index].actionKind = decision.action.kind
             let id = UUID(); commandID = id
             snapshot.inputs.append(InputRecord(kind: decision.action.kind, commandID: id, observationID: frame.id,

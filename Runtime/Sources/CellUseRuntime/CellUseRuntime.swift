@@ -77,25 +77,12 @@ public final class CellUseRuntime {
             do {
                 let decision = try await agent.nextAction(for: observation)
                 guard !Task.isCancelled, let self, self.runner.active else { return }
-                if decision.action.isInput {
-                    guard self.currentInputReady, let latest = self.latestFrame,
-                          Self.phoneOrientation(latest.metadata.orientation) == observation.frame.orientation,
-                          latest.image.width == observation.frame.width,
-                          latest.image.height == observation.frame.height,
-                          (0...self.runner.configuration.maximumFrameAge).contains(Date().timeIntervalSince(latest.metadata.receivedAt)) else {
-                        self.cancel("inputContextChanged"); return
-                    }
-                }
                 let command = self.runner.resolve(decision, now: ProcessInfo.processInfo.systemUptime)
                 self.publish()
                 if let command {
                     do {
                         try await PhoneInputDelivery.deliver(command.action, contextIsValid: {
-                            guard self.runner.active, self.currentInputReady, let latest = self.latestFrame else { return false }
-                            return Self.phoneOrientation(latest.metadata.orientation) == command.orientation &&
-                                latest.image.width == command.imageWidth &&
-                                latest.image.height == command.imageHeight &&
-                                (0...self.runner.configuration.maximumFrameAge).contains(Date().timeIntervalSince(latest.metadata.receivedAt))
+                            self.runner.active
                         }, send: { event in
                             try await self.session.command(Self.nativeCommand(event, width: command.imageWidth,
                                 height: command.imageHeight, orientation: command.orientation))
@@ -152,7 +139,41 @@ public final class CellUseRuntime {
         case let .touch(x, y, phase):
             let nativePhase: TouchPhase = switch phase { case .began: .began; case .moved: .moved; case .ended: .ended }
             return .touch(TouchCommand(contactID: 0, point: point(x, y), phase: nativePhase))
-        case let .character(character): return .keyTap(.character(character), modifiers: [])
+        case let .character(character):
+            if character == "\n" || character == "\r" { return .keyTap(.return, modifiers: []) }
+            if character == "\t" { return .keyTap(.tab, modifiers: []) }
+            return .keyTap(.character(character), modifiers: [])
+        case let .key(key, modifiers):
+            let deviceKey: DeviceKey = switch key {
+            case let .character(character): .character(character)
+            case .delete: .delete
+            case .returnKey: .return
+            case .space: .space
+            case .tab: .tab
+            case .escape: .escape
+            case .up: .upArrow
+            case .down: .downArrow
+            case .left: .leftArrow
+            case .right: .rightArrow
+            }
+            var deviceModifiers: KeyModifiers = []
+            if modifiers.contains(.command) { deviceModifiers.insert(.command) }
+            if modifiers.contains(.control) { deviceModifiers.insert(.control) }
+            if modifiers.contains(.option) { deviceModifiers.insert(.option) }
+            if modifiers.contains(.shift) { deviceModifiers.insert(.shift) }
+            return .keyTap(deviceKey, modifiers: deviceModifiers)
+        case let .button(button):
+            let deviceButton: DeviceButton = switch button {
+            case .home: .home
+            case .lock: .lock
+            case .mute: .mute
+            case .siri: .siri
+            case .volumeDown: .volumeDown
+            case .volumeUp: .volumeUp
+            }
+            return .buttonTap(deviceButton)
+        case let .rotation(rotation):
+            return .rotation(rotation == .rotateLeft ? .rotateLeft : .rotateRight)
         case .releaseAll: return .releaseAllInput
         }
     }

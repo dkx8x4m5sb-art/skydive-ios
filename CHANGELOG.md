@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.32.0
+
+- Remove local control restrictions: click/drag anywhere on screen, any mouse button, multi-click, long press, and arbitrary continuous scroll distances instead of fixed steps.
+- Keyboard input now supports Unicode, emoji, newlines and arbitrary length, plus return/delete/space/tab/escape/arrow keys, modifier combinations and hardware buttons (home, lock, mute, Siri, volume).
+- Live sessions no longer wait for fresh post-action screenshots, reject commands based on the previous frame, pause for safety checks, require the target app to be in the foreground, or gate on input readiness. Input events, swipe segments and typed characters are sent without artificial delays.
+- Screen streaming is no longer throttled by frame pacing, duplicate suppression, or moving-screen detection; frames are rendered and sent continuously.
+- Remove local upper limits on taps, inputs and decisions in the on-device runner; remove the three-action vision-agent limit and coordinate restrictions.
+
 ## 0.31.0
 
 - Support portrait and landscape throughout the app. The iPhone UI now rotates, home, setup, settings, history, diagnostics and panels adapt to compact landscape heights, and the screen stream follows rotation mid-session.

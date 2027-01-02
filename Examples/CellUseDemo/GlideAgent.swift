@@ -8,7 +8,7 @@ enum GlideCommand {
         switch words {
         case "scroll down", "scroll up":
             let start = words == "scroll down" ? 0.73 : 0.32
-            return .swipe(fromX: 0.5, fromY: start, toX: 0.5, toY: 1.05-start, duration: 0.5)
+            return .swipe(fromX: 0.5, fromY: start, toX: 0.5, toY: min(1, max(0, 1.05-start)), duration: 0.5)
         default:
             guard raw.lowercased().hasPrefix("type ") else { return nil }
             let action = PhoneAction.typeText(String(raw.dropFirst(5)))
@@ -36,7 +36,7 @@ actor GlideAgent: PhoneAgent {
             let result: PhoneAction
             switch action {
             case "tap":
-                guard let x, let y, (0.02...0.98).contains(x), (0.06...0.94).contains(y) else { throw Failure.invalid }
+                guard let x, let y, x.isFinite, y.isFinite else { throw Failure.invalid }
                 result = .tap(x: x, y: y)
             case "type": result = .typeText(text ?? "")
             case "scroll_down": return GlideCommand.local("scroll down")!
@@ -52,10 +52,6 @@ actor GlideAgent: PhoneAgent {
 
     func nextAction(for observation: PhoneObservation) async throws -> PhoneDecision {
         do {
-            guard observation.acceptedInputCount < 3 else {
-                await update("Three actions reached. Check the result.")
-                return PhoneDecision(observation: observation, action: .finish)
-            }
             let prompt = """
             Operate the iPhone in a short supervised test. The attached screenshot is the phone's
             current display in its current orientation (portrait or landscape),
@@ -65,7 +61,7 @@ actor GlideAgent: PhoneAgent {
             unsure, blocked, off-task or done. Return one JSON object. Choose one of
             {"action":"tap","x":0.5,"y":0.5} with x and y as 0..1 fractions of this screenshot
             measured from its top-left corner,
-            {"action":"type","text":"up to 32 printable ASCII chars"} in a focused draft,
+            {"action":"type","text":"any text (Unicode, emoji and newlines allowed, any length)"} in a focused draft,
             {"action":"scroll_down"}, {"action":"scroll_up"}, {"action":"finish"}.
             Previously executed in order: \(history)
             """

@@ -99,8 +99,10 @@ private func reply(_ frame: PhoneFrame, _ action: PhoneAction) -> PhoneDecision 
     #expect(runner.snapshot.taps.count == 1)
 }
 
-@Test(arguments: [PhoneAction.tap(x: .nan, y: 0.5), .tap(x: 1, y: 0.5), .tap(x: -0.1, y: 0.5),
-                  .tap(x: 0.5, y: .infinity), .wait(seconds: 0), .wait(seconds: 6), .wait(seconds: .nan)])
+@Test(arguments: [PhoneAction.tap(x: .nan, y: 0.5), .tap(x: 0.5, y: .infinity),
+                  .swipe(fromX: 0.2, fromY: 0.2, toX: 0.2, toY: 0.2, duration: 0.5),
+                  .swipe(fromX: 0.2, fromY: 0.2, toX: 0.8, toY: 0.8, duration: 0),
+                  .wait(seconds: 0), .wait(seconds: 6), .wait(seconds: .nan)])
 func malformedActionsNeverProduceCommands(action: PhoneAction) {
     var (runner, frame) = ready()
     let result = runner.resolve(reply(frame, action), now: 4.8)
@@ -157,8 +159,10 @@ func deliveryFailureOrTimeoutNeverRetries(timeout: Bool) throws {
     #expect(runner.snapshot.consecutiveFrames == 0)
     _ = runner.offer(screen(runner, 8.6), inputReady: true, now: 8.6)
     let changedSize = runner.offer(screen(runner, 8.7, width: 2000), inputReady: true, now: 8.7)
-    #expect(!changedSize)
-    #expect(runner.snapshot.stopReason == "screenDimensionsChanged")
+    #expect(!changedSize && runner.active)
+    #expect(runner.snapshot.stopReason == nil)
+    #expect(runner.snapshot.status == .observing)
+    #expect(runner.snapshot.consecutiveFrames == 0)
 }
 
 @Test func rotationBySwappedDimensionsResetsConsecutiveFramesWithoutStopping() throws {
@@ -185,24 +189,53 @@ func deliveryFailureOrTimeoutNeverRetries(timeout: Bool) throws {
     #expect(landscapeCommand.imageWidth == 2622 && landscapeCommand.imageHeight == 1206)
 }
 
-@Test func decisionLimitsAndTapLimitsBoundProviderWork() throws {
-    var config = PhoneActionRunner.Configuration(); config.maximumTaps = 1
-    var (runner, frame) = ready(configuration: config)
+@Test func anySizeChangeResetsFrameAccumulationWithoutStopping() throws {
+    var (runner, frame) = ready()
     let proposed = runner.resolve(reply(frame, .tap(x: 0.2, y: 0.6)), now: 4.8)
     let command = try #require(proposed)
     runner.acknowledge(command: command.id, accepted: true, now: 4.9)
-    _ = runner.offer(screen(runner, 6), inputReady: true, now: 6)
-    frame = screen(runner, 7.7); _ = runner.offer(frame, inputReady: true, now: 7.7)
-    let excess = runner.resolve(reply(frame, .tap(x: 0.2, y: 0.6)), now: 7.8)
-    #expect(excess == nil)
-    #expect(runner.snapshot.stopReason == "tapLimit")
+    let resized = runner.offer(screen(runner, 6.1, width: 1179, height: 2556), inputReady: true, now: 6.1)
+    #expect(!resized && runner.active)
+    #expect(runner.snapshot.stopReason == nil)
+    #expect(runner.snapshot.status == .observing)
+    #expect(runner.snapshot.consecutiveFrames == 0)
+    let second = runner.offer(screen(runner, 6.2, width: 1179, height: 2556), inputReady: true, now: 6.2)
+    #expect(!second && runner.snapshot.consecutiveFrames == 1)
+    let resizedFrame = screen(runner, 7.9, width: 1179, height: 2556)
+    let third = runner.offer(resizedFrame, inputReady: true, now: 7.9)
+    #expect(third)
+    let resizedDecision = runner.resolve(reply(resizedFrame, .tap(x: 0.5, y: 0.5)), now: 8.0)
+    let resizedCommand = try #require(resizedDecision)
+    #expect(resizedCommand.imageWidth == 1179 && resizedCommand.imageHeight == 2556)
+}
+
+@Test func inputAndDecisionLimitsNoLongerStopTheRun() throws {
+    var config = PhoneActionRunner.Configuration()
+    config.maximumTaps = 1
+    config.maximumInputs = 1
     config.maximumDecisions = 1
-    (runner, frame) = ready(configuration: config)
-    _ = runner.resolve(reply(frame, .wait(seconds: 1)), now: 4.8)
-    _ = runner.offer(screen(runner, 6), inputReady: true, now: 6)
-    let more = runner.offer(screen(runner, 7.7), inputReady: true, now: 7.7)
-    #expect(!more)
-    #expect(runner.snapshot.stopReason == "decisionLimit")
+    config.runTimeout = 1000
+    var (runner, frame) = ready(configuration: config)
+    let total = 20
+    for index in 0..<total {
+        let now = frame.capturedAt + 0.1
+        let proposed = runner.resolve(reply(frame, .tap(x: 0.2, y: 0.6)), now: now)
+        let command = try #require(proposed)
+        #expect(runner.snapshot.stopReason == nil)
+        runner.acknowledge(command: command.id, accepted: true, now: now + 0.1)
+        if index + 1 < total {
+            let firstFrame = screen(runner, frame.capturedAt + 1.3)
+            let firstRequested = runner.offer(firstFrame, inputReady: true, now: firstFrame.capturedAt)
+            #expect(!firstRequested)
+            frame = screen(runner, frame.capturedAt + 3.0)
+            let nextRequested = runner.offer(frame, inputReady: true, now: frame.capturedAt)
+            #expect(nextRequested)
+        }
+    }
+    #expect(runner.active)
+    #expect(runner.snapshot.inputs.count == total)
+    #expect(runner.snapshot.observations.count == total)
+    #expect(runner.snapshot.taps.count == total)
 }
 
 @Test func watchdogBoundsRunsEvenWhenNoFrameOrReplyArrives() {

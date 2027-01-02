@@ -22,14 +22,14 @@ struct GlidePanel: View {
                     SecureField("OpenAI API key", text: $key)
                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                         .textFieldStyle(.roundedBorder).privacySensitive().focused($editing)
-                    Text("Up to 3 actions. Each step sends your command and a full screenshot to OpenAI. API charges apply. Use only non-sensitive test screens. Taps can miss.")
+                    Text("Each step sends your command and a full screenshot to OpenAI. API charges apply. Use only non-sensitive test screens.")
                 } else {
                     HStack {
                         ForEach(["Scroll down", "Tap General", "Type Hello"], id: \.self) { sample in
                             Button(sample) { command = sample }.buttonStyle(.bordered).controlSize(.small)
                         }
                     }
-                    Text("Dictate Scroll up or down, Tap followed by a unique visible label, or Type followed by text. Type accepts up to 32 printable ASCII characters. Skydive keeps screen images on this phone in Local mode.")
+                    Text("Dictate Scroll up or down, Tap followed by a unique visible label, or Type followed by text, including Unicode. Skydive keeps screen images on this phone in Local mode.")
                 }
                 Text("Prepare the target app first. After starting, switch to it within 4 seconds. Return here to stop.")
                     .font(.callout.bold())
@@ -52,7 +52,7 @@ struct GlidePanel: View {
             .font(.subheadline)
             .padding().background(.indigo.opacity(0.07), in: RoundedRectangle(cornerRadius: 22))
         }
-        .confirmationDialog(vision ? "Send screenshots to OpenAI and allow up to 3 actions?" : "Allow one action in the next app?", isPresented: $confirm, titleVisibility: .visible) {
+        .confirmationDialog(vision ? "Send screenshots to OpenAI and allow actions?" : "Allow one action in the next app?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Start and switch apps") {
                 model.armGlide(goal: command, key: vision ? key.trimmingCharacters(in: .whitespacesAndNewlines) : nil)
                 key = ""

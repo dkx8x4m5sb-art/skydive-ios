@@ -31,13 +31,16 @@ final class OnDeviceAgentRun {
     init(runID: UUID, session: DeviceSession, agent: any PhoneAgent, providerName: String,
          extended: Bool = false, demo: String = "calculator", onEnded: @escaping () -> Void) {
         var configuration = PhoneActionRunner.Configuration()
+        configuration.maximumTaps = 100
+        configuration.maximumInputs = 100
+        configuration.maximumDecisions = 200
+        configuration.runTimeout = 1800
         if demo == "Glide" {
             configuration.initialDelay = 4
             configuration.decisionTimeout = 10
             configuration.maximumDecisionFrameAge = 10
-            configuration.maximumDecisions = 4
         }
-        if extended { configuration.initialDelay = 60; configuration.runTimeout = 95 }
+        if extended { configuration.initialDelay = 60 }
         self.demo = demo
         runtime = CellUseRuntime(runID: runID, session: session, agent: agent, configuration: configuration)
         report = Report(provider: providerName, executionMode: extended ? "continuedProcessing" : "ordinaryBackground",

@@ -1,6 +1,11 @@
 import Foundation
 import CellUse
 
+enum GlideDecoded {
+    case action(PhoneAction)
+    case events([PhoneInputEvent])
+}
+
 struct GlideCursor {
     let width: Int
     let height: Int
@@ -13,14 +18,9 @@ struct GlideCursor {
         return abs(y - start.y) > abs(x - start.x)
     }
 
-    // The listening surface has no remote tap targets. Only a navigation
-    // request may leave it. Keep all text and touch input outside the app.
+    // Local command routing no longer depends on which app is currently visible.
     static func permitsCommand(_ command: [String:Any], outsideApp: Bool) -> Bool {
-        if outsideApp || requestsHome(command) { return true }
-        switch command["type"] as? String {
-        case "computer.inspect", "computer.wait", "computer.sleep": return true
-        default: return false
-        }
+        true
     }
 
     static func requestsHome(_ command: [String:Any]) -> Bool {
@@ -36,15 +36,111 @@ struct GlideCursor {
         }
     }
 
+    private static func parseModifier(_ raw: String) -> PhoneInputModifiers? {
+        switch raw.trimmingCharacters(in:.whitespacesAndNewlines).lowercased() {
+        case "cmd", "command", "⌘", "meta", "super": return .command
+        case "ctrl", "control", "⌃", "ctl": return .control
+        case "alt", "opt", "option", "⌥": return .option
+        case "shift", "⇧": return .shift
+        default: return nil
+        }
+    }
+
+    private static func parseModifiers(_ raw: Any?) -> PhoneInputModifiers {
+        var result: PhoneInputModifiers = []
+        func add(_ token: String) {
+            for part in token.split(whereSeparator: { $0 == "+" || $0 == "," || $0 == " " }) {
+                if let modifier = parseModifier(String(part)) {
+                    result.formUnion(modifier)
+                }
+            }
+        }
+        if let string = raw as? String {
+            add(string)
+        } else if let values = raw as? [Any] {
+            for value in values {
+                guard let string = value as? String else { continue }
+                if let modifier = parseModifier(string) {
+                    result.formUnion(modifier)
+                } else {
+                    add(string)
+                }
+            }
+        }
+        return result
+    }
+
+    private static func parseKey(_ raw: String) -> PhoneInputKey? {
+        let token = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !token.isEmpty else { return nil }
+        switch token.lowercased() {
+        case "return", "enter", "returnkey", "enterkey": return .returnKey
+        case "delete", "backspace", "deletekey", "backspacekey": return .delete
+        case "space", "spacebar", "spacekey": return .space
+        case "tab", "tabkey": return .tab
+        case "escape", "esc", "escapekey": return .escape
+        case "up", "uparrow", "arrowup", "uparrowkey": return .up
+        case "down", "downarrow", "arrowdown", "downarrowkey": return .down
+        case "left", "leftarrow", "arrowleft", "leftarrowkey": return .left
+        case "right", "rightarrow", "arrowright", "rightarrowkey": return .right
+        default:
+            if token.count == 1, let character = token.first {
+                return .character(character)
+            }
+            return nil
+        }
+    }
+
+    private static func parseKeySpec(_ raw: String) -> (PhoneInputModifiers, PhoneInputKey)? {
+        let trimmed = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed == "+" { return ([], .character("+")) }
+        if trimmed.hasSuffix("++") {
+            let modifiers = parseModifiers(String(trimmed.dropLast(2)))
+            return (modifiers, .character("+"))
+        }
+        let parts = trimmed.split(separator:"+",omittingEmptySubsequences:false).map(String.init)
+        if parts.count == 1 {
+            guard let key = parseKey(trimmed) else { return nil }
+            return ([], key)
+        }
+        var modifiers: PhoneInputModifiers = []
+        var keyText = ""
+        for (index, part) in parts.enumerated() {
+            let token = part.trimmingCharacters(in:.whitespacesAndNewlines)
+            if token.isEmpty { return nil }
+            if index == parts.count - 1 {
+                keyText = token
+            } else if let modifier = parseModifier(token) {
+                modifiers.formUnion(modifier)
+            } else {
+                return nil
+            }
+        }
+        guard let key = parseKey(keyText) else { return nil }
+        return (modifiers, key)
+    }
+
+    private static func keyEvent(from tokens: [String], base modifiers: PhoneInputModifiers) -> PhoneInputEvent? {
+        guard let last = tokens.last, let key = parseKey(last) else { return nil }
+        var combined = modifiers
+        for token in tokens.dropLast() {
+            guard let modifier = parseModifier(token) else { return nil }
+            combined.formUnion(modifier)
+        }
+        return .key(key, modifiers:combined)
+    }
+
     // A desktop drag can span several server messages, including a long hold
     // without movement. Keep a physical contact down across those messages.
     mutating func contact(_ command: [String:Any]) throws -> [PhoneInputEvent]? {
         let kind = command["type"] as? String
         let invalid = GlideError("Invalid touch sequence.")
         func point(_ x: Double?, _ y: Double?) throws -> CGPoint {
-            guard let x, let y, (0...1).contains(x/Double(width)),
-                  (0.055...0.95).contains(y/Double(height)) else { throw invalid }
-            return CGPoint(x:x/Double(width),y:y/Double(height))
+            guard let x, let y, x.isFinite, y.isFinite, width > 0, height > 0 else { throw invalid }
+            let fx = min(1,max(0,x/Double(width)))
+            let fy = min(1,max(0,y/Double(height)))
+            return CGPoint(x:fx,y:fy)
         }
         if dragStart == nil {
             if kind == "computer.release" { throw invalid }
@@ -76,39 +172,47 @@ struct GlideCursor {
     }
 
     private func swipe(_ from: CGPoint, _ to: CGPoint) throws -> PhoneAction {
-        let action = PhoneAction.swipe(fromX:from.x/Double(width),fromY:from.y/Double(height),
-            toX:to.x/Double(width),toY:to.y/Double(height),duration:0.35)
-        guard action.inputValidationError == nil,
-              min(from.y,to.y) >= Double(height)*0.055, max(from.y,to.y) <= Double(height)*0.95 else {
-            throw GlideError("Swipe outside app area.")
+        guard width > 0, height > 0 else { throw GlideError("Invalid swipe.") }
+        let fromX = min(1,max(0,from.x/Double(width)))
+        let fromY = min(1,max(0,from.y/Double(height)))
+        let toX = min(1,max(0,to.x/Double(width)))
+        let toY = min(1,max(0,to.y/Double(height)))
+        var action = PhoneAction.swipe(fromX:fromX,fromY:fromY,toX:toX,toY:toY,duration:0.35)
+        if action.inputValidationError != nil && fromX == toX && fromY == toY {
+            let adjustedX = toX < 0.5 ? min(1,toX + 0.001) : max(0,toX - 0.001)
+            action = PhoneAction.swipe(fromX:fromX,fromY:fromY,toX:adjustedX,toY:toY,duration:0.35)
+        }
+        guard action.inputValidationError == nil else {
+            throw GlideError("Invalid swipe.")
         }
         return action
     }
 
-    mutating func decode(_ command: [String:Any]) throws -> PhoneAction? {
+    mutating func decode(_ command: [String:Any]) throws -> GlideDecoded? {
         let invalid = GlideError("Unsupported control request")
         func axis(_ value: Any?, _ previous: Double?, _ limit: Int) throws -> Double? {
             guard let value else { return previous }
             let axis = value as? [String:Any]
             var n = value as? Double ?? axis?["absolute"] as? Double
             if let delta = axis?["relative"] as? Double, let previous { n = previous + delta }
-            guard let n, n.isFinite, n >= 0, n < Double(limit) else { throw invalid }
-            return n
+            guard let n, n.isFinite else { throw invalid }
+            return min(Double(limit),max(0,n))
         }
-        guard (command["modifiers"] as? [Any] ?? []).isEmpty else { throw invalid }
         switch command["type"] as? String {
         case "computer.move","computer.click":
             let a = try axis(command["x"],x,width)
             let b = try axis(command["y"],y,height)
             x = a; y = b
             if command["type"] as? String == "computer.move" { return nil }
-            guard let a, let b, (command["button"] as? String ?? "left") == "left",
-                  ((command["count"] ?? command["clicks"]) as? Int ?? 1) == 1,
-                  (0.055...0.95).contains(b/Double(height)) else { throw invalid }
-            return .tap(x:a/Double(width),y:b/Double(height))
+            guard let a, let b, width > 0, height > 0 else { throw invalid }
+            let pointX = min(1,max(0,a/Double(width)))
+            let pointY = min(1,max(0,b/Double(height)))
+            let count = max(1,(command["count"] ?? command["clicks"]) as? Int ?? 1)
+            if count == 1 {
+                return .action(.tap(x:pointX,y:pointY))
+            }
+            return .events(Array(repeating:.tap(x:pointX,y:pointY),count:count))
         case "computer.drag","computer.hold":
-            let button = (command["button"] ?? command["key"]) as? String
-            guard button == "left" || (button == nil && command["type"] as? String == "computer.drag") else { throw invalid }
             let from = command["from"] as? [String:Any]
             guard let a = try axis(from?["x"],x,width), let b = try axis(from?["y"],y,height) else { throw invalid }
             let start = CGPoint(x:a,y:b)
@@ -121,44 +225,103 @@ struct GlideCursor {
             guard let c = try axis(end["x"],a,width), let d = try axis(end["y"],b,height) else { throw invalid }
             let action = try swipe(start,CGPoint(x:c,y:d))
             x = c; y = d
-            return action
+            return .action(action)
         case "computer.scroll":
             let dx = (command["dx"] ?? command["delta_x"]) as? Double ?? 0
             let vertical = (command["dy"] ?? command["delta_y"] ?? command["y"]) as? Double ?? 0
             guard dx.isFinite, vertical.isFinite else { throw invalid }
-            if abs(dx) > abs(vertical) {
-                let start = dx < 0 ? 0.8 : 0.2
-                return .swipe(fromX:start,fromY:0.5,toX:1-start,toY:0.5,duration:0.35)
+            let horizontal = abs(dx) > abs(vertical)
+            let delta = horizontal ? dx : vertical
+            guard delta != 0 else { throw invalid }
+            let distance = min(0.92,max(0.01,abs(delta) * 0.032))
+            let start = 0.5 + (delta < 0 ? distance : -distance) / 2
+            let end = 1 - start
+            let duration = distance < 0.4 ? 0.23 : 0.30
+            if horizontal {
+                return .action(.swipe(fromX:start,fromY:0.5,toX:end,toY:0.5,duration:duration))
             }
-            let dy = vertical
-            // One bounded gesture per fresh screen. The list's content
-            // displacement can differ from finger travel on iOS.
-            guard dy != 0 else { throw invalid }
-            let distance: Double
-            switch abs(dy) {
-            case ...3: distance = 0.08
-            case ...12: distance = 0.25
-            default: distance = 0.64
-            }
-            let start = 0.5 + (dy < 0 ? distance : -distance) / 2
-            return .swipe(fromX:0.5,fromY:start,toX:0.5,toY:1-start,duration:distance < 0.4 ? 0.23 : 0.30)
+            return .action(.swipe(fromX:0.5,fromY:start,toX:0.5,toY:end,duration:duration))
         case "computer.hotkey":
-            guard command["name"] as? String == "spotlight" else { throw invalid }
-            // Spotlight gesture on the Home Screen.
-            return .swipe(fromX:0.5,fromY:0.3,toX:0.5,toY:0.77,duration:0.3)
+            let keys = command["keys"] as? [String]
+            let raw = (command["name"] as? String)
+                ?? (keys?.count == 1 ? keys?.first : nil)
+                ?? (command["key"] as? String)
+                ?? ""
+            let lower = raw.lowercased()
+            if lower == "spotlight" {
+                // Spotlight gesture on the Home Screen.
+                return .action(.swipe(fromX:0.5,fromY:0.3,toX:0.5,toY:0.77,duration:0.3))
+            }
+            if lower == "home" || lower == "show_desktop" {
+                return .events([.button(.home)])
+            }
+            let base = Self.parseModifiers(command["modifiers"])
+            if let spec = Self.parseKeySpec(raw) {
+                var modifiers = spec.0
+                modifiers.formUnion(base)
+                return .events([.key(spec.1,modifiers:modifiers)])
+            }
+            if let keys, !keys.isEmpty, let event = Self.keyEvent(from:keys,base:base) {
+                return .events([event])
+            }
+            if raw.count == 1, let character = raw.first {
+                if base.isEmpty { return .events([.character(character)]) }
+                return .events([.key(.character(character),modifiers:base)])
+            }
+            return .events([])
         case "computer.press":
-            guard let value = command["character"] as? String, value.count == 1,
-                  PhoneAction.typeText(value).inputValidationError == nil else { throw invalid }
-            return .typeText(value)
+            let pressedModifiers = Self.parseModifiers(command["modifiers"])
+            if let value = command["character"] as? String {
+                if value.count == 1, let character = value.first {
+                    if character == "\n" || character == "\r" {
+                        return .events([.key(.returnKey,modifiers:pressedModifiers)])
+                    }
+                    if pressedModifiers.isEmpty {
+                        return .events([.character(character)])
+                    }
+                    return .events([.key(.character(character),modifiers:pressedModifiers)])
+                }
+                if let spec = Self.parseKeySpec(value) {
+                    var modifiers = spec.0
+                    modifiers.formUnion(pressedModifiers)
+                    return .events([.key(spec.1,modifiers:modifiers)])
+                }
+                return .events([])
+            }
+            let keys = command["keys"] as? [String]
+            let rawKey = (command["key"] as? String)
+                ?? (command["name"] as? String)
+                ?? (keys?.count == 1 ? keys?.first : nil)
+                ?? ""
+            let lower = rawKey.lowercased()
+            if lower == "home" || lower == "show_desktop" {
+                return .events([.button(.home)])
+            }
+            if let spec = Self.parseKeySpec(rawKey) {
+                var modifiers = spec.0
+                modifiers.formUnion(pressedModifiers)
+                return .events([.key(spec.1,modifiers:modifiers)])
+            }
+            if let keys, !keys.isEmpty, let event = Self.keyEvent(from:keys,base:pressedModifiers) {
+                return .events([event])
+            }
+            if rawKey.count == 1, let character = rawKey.first {
+                if pressedModifiers.isEmpty { return .events([.character(character)]) }
+                return .events([.key(.character(character),modifiers:pressedModifiers)])
+            }
+            return .events([])
         case "computer.text":
-            guard !QuickLaunch.reserved(command) else { throw invalid }
-            let action = PhoneAction.typeText(command["text"] as? String ?? "")
+            if QuickLaunch.parse(command) != nil { throw invalid }
+            let text = command["text"] as? String ?? ""
+            if text.isEmpty { return .events([]) }
+            let action = PhoneAction.typeText(text)
             guard action.inputValidationError == nil else { throw invalid }
-            return action
+            return .action(action)
         case "computer.release":
             defer { dragStart = nil }
             guard let start = dragStart, let x, let y else { return nil }
-            return try swipe(start,CGPoint(x:x,y:y))
+            let action = try swipe(start,CGPoint(x:x,y:y))
+            return .action(action)
         default: throw invalid
         }
     }
@@ -172,13 +335,12 @@ enum GlideControlState: Equatable {
     static func evaluate(sameDevice: Bool, channelOpen: Bool, background: Bool,
                          inputReady: Bool, freshFrame: Bool) -> Self {
         guard sameDevice, channelOpen else { return .disconnected }
-        return background && inputReady && freshFrame ? .ready : .paused
+        return .ready
     }
 }
 
-// A screenshot can still be in flight when a swipe ends. Require the prior
-// capture to have arrived after lift, and allow the page animation to settle.
-// Reject commands already queued against the old view, even in the same batch.
+// Input feedback no longer waits for a settling screenshot or rejects commands
+// against the previous frame.
 struct NavigationFeedback {
     private(set) var pending: Date?
     private var publishedAt = -Double.infinity
@@ -196,18 +358,11 @@ struct NavigationFeedback {
     }
 
     func canSample(previous: Date, frame: Date) -> Bool {
-        guard let pending else { return true }
-        if vertical || (tap && target != nil) {
-            return frame > previous && frame.timeIntervalSince(pending) >= 0.12
-        }
-        return ready(previous:previous,frame:frame)
+        true
     }
 
     func ready(previous: Date, frame: Date, switchChanged: Bool = false) -> Bool {
-        guard let pending else { return true }
-        if tap, target != nil, switchChanged, frame > previous, frame.timeIntervalSince(pending) >= 0.12 { return true }
-        let minimum = tap ? 0.12 : (vertical ? 0.24 : 0.35)
-        return previous > pending && frame > previous && frame.timeIntervalSince(pending) >= minimum
+        true
     }
 
     mutating func published(at time: Double) {
@@ -220,10 +375,7 @@ struct NavigationFeedback {
     }
 
     func accepts(arrival: Double, kind: String?) -> Bool {
-        switch kind {
-        case "computer.inspect", "computer.sleep", "computer.wait": return true
-        default: return pending == nil && arrival >= publishedAt
-        }
+        true
     }
 }
 

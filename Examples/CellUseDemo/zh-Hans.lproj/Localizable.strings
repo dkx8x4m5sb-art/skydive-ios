@@ -421,3 +421,7 @@
 "Keep Wi-Fi on. Skydive is checking the screen and touch controls." = "请保持 Wi-Fi 连接。Skydive 正在检查屏幕和触控功能。";
 "Armed. Open the main Settings list now. Leave it untouched for 20 seconds." = "已就绪。现在打开“设置”主列表，保持不动 20 秒。";
 "Select the center of 7 in a clear Calculator image." = "请在清晰的计算器画面中选择数字 7 的中心。";
+"Each step sends your command and a full screenshot to OpenAI. API charges apply. Use only non-sensitive test screens." = "每一步都会将你的命令和完整截图发送给 OpenAI，可能产生 API 费用。请仅在非敏感的测试屏幕上使用。";
+"Dictate Scroll up or down, Tap followed by a unique visible label, or Type followed by text, including Unicode. Skydive keeps screen images on this phone in Local mode." = "可口述“向上滚动/向下滚动”、“点按”加唯一可见的标签，或“输入”加文本（支持 Unicode）。在本地模式下，Skydive 会将屏幕图像保留在这台手机上。";
+"Send screenshots to OpenAI and allow actions?" = "将截图发送给 OpenAI 并允许执行操作？";
+"Start a fresh Extended run, then arm the agent demo." = "请开始新的扩展运行，然后再启用智能体演示。";

@@ -88,6 +88,78 @@ private func configuration() -> PhoneActionRunner.Configuration {
     #expect(!CellUseRuntime.isPortrait(.landscapeLeft) && !CellUseRuntime.isPortrait(.landscapeRight))
 }
 
+@Test @MainActor func nativeCommandMapsKeyboardHardwareAndRotation() {
+    #expect(CellUseRuntime.nativeCommand(.key(.returnKey, modifiers: []), width: 100, height: 200) == .keyTap(.return, modifiers: []))
+    #expect(CellUseRuntime.nativeCommand(.key(.character("a"), modifiers: .command), width: 100, height: 200)
+        == .keyTap(.character("a"), modifiers: .command))
+    #expect(CellUseRuntime.nativeCommand(.key(.character("a"), modifiers: [.control, .option, .shift]), width: 100, height: 200)
+        == .keyTap(.character("a"), modifiers: [.control, .option, .shift]))
+    #expect(CellUseRuntime.nativeCommand(.key(.delete, modifiers: []), width: 100, height: 200) == .keyTap(.delete, modifiers: []))
+    #expect(CellUseRuntime.nativeCommand(.key(.up, modifiers: []), width: 100, height: 200) == .keyTap(.upArrow, modifiers: []))
+    #expect(CellUseRuntime.nativeCommand(.key(.right, modifiers: []), width: 100, height: 200) == .keyTap(.rightArrow, modifiers: []))
+    #expect(CellUseRuntime.nativeCommand(.character("\n"), width: 100, height: 200) == .keyTap(.return, modifiers: []))
+    #expect(CellUseRuntime.nativeCommand(.character("\r"), width: 100, height: 200) == .keyTap(.return, modifiers: []))
+    #expect(CellUseRuntime.nativeCommand(.character("\t"), width: 100, height: 200) == .keyTap(.tab, modifiers: []))
+    #expect(CellUseRuntime.nativeCommand(.character("好"), width: 100, height: 200)
+        == .keyTap(.character("好"), modifiers: []))
+    #expect(CellUseRuntime.nativeCommand(.button(.home), width: 100, height: 200) == .buttonTap(.home))
+    #expect(CellUseRuntime.nativeCommand(.button(.lock), width: 100, height: 200) == .buttonTap(.lock))
+    #expect(CellUseRuntime.nativeCommand(.button(.mute), width: 100, height: 200) == .buttonTap(.mute))
+    #expect(CellUseRuntime.nativeCommand(.button(.siri), width: 100, height: 200) == .buttonTap(.siri))
+    #expect(CellUseRuntime.nativeCommand(.button(.volumeDown), width: 100, height: 200) == .buttonTap(.volumeDown))
+    #expect(CellUseRuntime.nativeCommand(.button(.volumeUp), width: 100, height: 200) == .buttonTap(.volumeUp))
+    #expect(CellUseRuntime.nativeCommand(.rotation(.rotateLeft), width: 100, height: 200) == .rotation(.rotateLeft))
+    #expect(CellUseRuntime.nativeCommand(.rotation(.rotateRight), width: 100, height: 200) == .rotation(.rotateRight))
+    #expect(CellUseRuntime.nativeCommand(.releaseAll, width: 100, height: 200) == .releaseAllInput)
+}
+
+@Test @MainActor func nativeCommandClampsOutOfRangeTapCoordinates() {
+    #expect(CellUseRuntime.nativeCommand(.tap(x: 1.5, y: -0.25), width: 100, height: 200)
+        == .tap(TargetPixelPoint(x: 100, y: 0)))
+    #expect(CellUseRuntime.nativeCommand(.tap(x: -0.5, y: 2), width: 100, height: 200,
+        orientation: PhoneScreenOrientation.landscapeLeft) == .tap(TargetPixelPoint(x: 0, y: 0)))
+    #expect(CellUseRuntime.nativeCommand(.tap(x: 0.25, y: 0.75), width: 200, height: 100,
+        orientation: PhoneScreenOrientation.landscapeLeft) == .tap(TargetPixelPoint(x: 25, y: 50)))
+}
+
+private actor GatedAgent: PhoneAgent {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var pendingObservation: PhoneObservation?
+    private let action: PhoneAction
+    var hasRequested: Bool { pendingObservation != nil }
+    init(action: PhoneAction) { self.action = action }
+    func nextAction(for observation: PhoneObservation) async throws -> PhoneDecision {
+        pendingObservation = observation
+        await withCheckedContinuation { continuation = $0 }
+        return PhoneDecision(observation: observation, action: action)
+    }
+    func reply() { continuation?.resume(); continuation = nil }
+}
+
+@Test @MainActor func agentInputIsDeliveredAfterInputReadinessChanges() async throws {
+    let commands = Commands(), agent = GatedAgent(action: .tap(x: 0.25, y: 0.75))
+    let owned = session(commands)
+    let runtime = CellUseRuntime(runID: UUID(), session: owned, agent: agent, configuration: configuration())
+    runtime.start(at: ProcessInfo.processInfo.systemUptime - 0.01)
+    runtime.receive(try frame(owned.id.rawValue), inputReady: true)
+    for _ in 0..<100 {
+        if await agent.hasRequested { break }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    let requested = await agent.hasRequested
+    #expect(requested)
+    runtime.updateInputReadiness(false)
+    runtime.receive(try frame(owned.id.rawValue, width: 200, height: 100, orientation: .landscapeLeft), inputReady: false)
+    await agent.reply()
+    for _ in 0..<100 where runtime.snapshot.acceptedInputCount == 0 { try await Task.sleep(for: .milliseconds(5)) }
+    let recorded = await commands.values
+    // The pending command keeps its own observation's portrait coordinate space.
+    #expect(recorded == [.tap(TargetPixelPoint(x: 25, y: 150))])
+    #expect(runtime.snapshot.acceptedInputCount == 1)
+    runtime.cancel("testEnded", notify: false)
+    await owned.disconnect()
+}
+
 private actor DelayedAgent: PhoneAgent {
     private var continuation: CheckedContinuation<Void, Never>?
     var requested = false

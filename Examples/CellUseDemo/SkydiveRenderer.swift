@@ -9,7 +9,7 @@ struct ScreenPacing {
     private var unchanged = 0
 
     mutating func shouldRender(_ stamp: Date, urgent: Bool) -> Bool {
-        let interval = urgent ? 0.05 : (unchanged >= 3 ? 0.32 : 0.125)
+        let interval = urgent ? 0.016 : 0.033
         guard stamp.timeIntervalSince(lastAttempt) >= interval else { return false }
         lastAttempt = stamp
         return true
@@ -122,14 +122,10 @@ actor SkydiveRenderer {
         context.setBlendMode(.copy)
         context.draw(image,in:CGRect(x:0,y:0,width:width,height:height))
         context.flush()
-        // Compare two distinct post-action captures. A short minimum gap
-        // avoids treating a burst of identical decoder output as settled.
+        // Compare post-action captures for the optional moving hint; never
+        // hold or delay the outgoing frame.
         if let lift = scrollEnded, time.timeIntervalSince(lift) < 2 {
-            let spacing = 0.12
-            if previousTime > lift, time.timeIntervalSince(previousTime) < spacing {
-                return PreparedScreen(buffer:pixel,duplicate:false,moving:true)
-            }
-            var moving = true
+            var moving = false
             if previousTime > lift, let previous, CVPixelBufferGetBytesPerRow(previous) == stride,
                CVPixelBufferLockBaseAddress(previous,.readOnly) == kCVReturnSuccess {
                 defer { CVPixelBufferUnlockBaseAddress(previous,.readOnly) }

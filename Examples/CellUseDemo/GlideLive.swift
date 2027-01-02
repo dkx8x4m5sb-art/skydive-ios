@@ -173,7 +173,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private var origin = 0.0
     private var frameTime = Date.distantPast
     private var lastAction = Date.distantPast
-    private var checking = false
     private var generation = UUID()
     private var device: DeviceSession?
     private var originalSize = CGSize.zero
@@ -181,17 +180,14 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     @ObservationIgnored private let launcher = PairedLauncher()
     private var failedLaunches = Set<QuickLaunch>()
     private var leftApp = false
-    private var shareAfter = Date.distantFuture
+    private var shareAfter = Date.distantPast
 
     private(set) var paused = false
     private(set) var failedInputs = 0
     private var transition = UUID()
     private var microphone: RTCAudioTrack?
     private var contactTimeout: Task<Void,Never>?
-    private var scrollInFlight = false
     private var feedback = NavigationFeedback()
-    private var contactStart = 0.0
-    private var lastMovement = 0.0
     private var touching = false
 
     private func cancelContact() {
@@ -230,13 +226,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     }
 
     func resume(_ model: ProbeModel) {
-        guard connected, !leftApp, !armed, !model.backgrounded,
-              let device, model.session?.id == device.id else { return }
+        guard connected, !armed, let device, model.session?.id == device.id else { return }
         transition = UUID()
         needsUnmute = false
         paused = false
         armed = true
-        shareAfter = Date()
+        shareAfter = .distantPast
         frameTime = .distantPast
         do {
             if AVAudioSession.sharedInstance().category == .record { try PhoneMic.activate() }
@@ -363,7 +358,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         armed = false
         paused = true
         frameGate.signal()
-        shareAfter = .distantFuture
+        shareAfter = .distantPast
         frameTime = .distantPast
         audioMonitor?.cancel(); audioMonitor = nil; audioReady = false
         microphone?.isEnabled = false
@@ -390,7 +385,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         frameGate.signal()
         frameTime = .distantPast
         cursor = GlideCursor(width:cursor.width,height:cursor.height)
-        if armed { shareAfter = Date().addingTimeInterval(0.25) }
+        shareAfter = .distantPast
     }
 
     func stop(_ reason: String = "Session ended.", _ end: GlideReport.End = .stopped) {
@@ -443,8 +438,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     }
 
     func start(_ model: ProbeModel, _ account: GlideAccount, meter: Task<AccountUsage?,Never>, tappedAt: Double) {
-        guard !active, model.canArmControlDemo, let session = model.session,
-              let frame = model.latestFrame else {
+        guard !active, model.canArmControlDemo, let session = model.session else {
             message = "Connect your iPhone first."; return
         }
         active = true; message = "Connecting…"; device = session
@@ -452,10 +446,15 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         origin = ProcessInfo.processInfo.systemUptime
         failedInputs = 0; frameTime = .distantPast; lastAction = .distantPast
         failedLaunches.removeAll()
-        leftApp = false; checking = false; inputs = 0; receipts.removeAll()
-        originalSize = CGSize(width:frame.image.width,height:frame.image.height)
-        currentOrientation = frame.metadata.orientation
-        cursor = makeCursor(for:originalSize)
+        leftApp = false; inputs = 0; receipts.removeAll()
+        originalSize = .zero
+        currentOrientation = .portrait
+        cursor = GlideCursor(width:720,height:1560)
+        if let frame = model.latestFrame {
+            originalSize = CGSize(width:frame.image.width,height:frame.image.height)
+            currentOrientation = frame.metadata.orientation
+            cursor = makeCursor(for:originalSize)
+        }
         let id = generation
         feedback = NavigationFeedback()
         diagnostics.start(at:origin,tappedAt:tappedAt)
@@ -547,114 +546,67 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         try Task.checkCancellation()
         let (signals,signal) = AsyncStream<Void>.makeStream(bufferingPolicy:.bufferingNewest(1))
         model.liveFrameSignal = signal
-        // Also check for disconnection or a stalled stream without new frames.
-        // Wake faster while waiting for a post-action screenshot so responses arrive sooner.
-        heartbeat = Task { [weak self] in
+        heartbeat = Task {
             while !Task.isCancelled {
                 signal.yield(())
-                let fast = self.map { $0.feedback.pending != nil || Date() <= $0.shareAfter } ?? false
-                do { try await Task.sleep(for:fast ? .milliseconds(50) : .milliseconds(150),clock:.continuous) } catch { return }
+                do { try await Task.sleep(for:.milliseconds(16),clock:.continuous) } catch { return }
             }
         }
         pump = Task {
-            var processed = Date.distantPast
-            var pacing = ScreenPacing()
             var wait = ControlWait()
             var renderer = SkydiveRenderer(width:cursor.width,height:cursor.height)
             var rendererWidth = cursor.width
             var rendererHeight = cursor.height
             for await _ in signals {
                 guard !Task.isCancelled else { return }
-                let frame = model.latestFrame
+                let sameDevice = device != nil && model.session?.id == device?.id
                 let state = GlideControlState.evaluate(
-                    sameDevice: device != nil && model.session?.id == device?.id,
+                    sameDevice: sameDevice,
                     channelOpen: data.readyState == .open,
-                    background: streaming && leftApp == model.backgrounded && Date() > shareAfter,
-                    inputReady: model.inputReady,
-                    freshFrame: frame.map { valid($0) && $0.metadata.receivedAt > shareAfter } ?? false)
-                if streaming && leftApp == model.backgrounded && Date() > shareAfter {
-                    let reason: ControlIssue?
-                    if quietInput { reason = .silent }
-                    else if checking { reason = .safety }
-                    else if !model.inputReady { reason = .touch }
-                    else if state == .paused { reason = .screen }
-                    else { reason = nil }
-                    let currentIssue = wait.update(reason,now:ProcessInfo.processInfo.systemUptime)
-                    if currentIssue != issue { issue = currentIssue }
-                } else { wait = ControlWait() }
-                // App transitions and the deliberate post-input hold aren't capture stalls.
-                diagnostics.tick(unavailable:state == .paused && streaming && Date() > shareAfter &&
-                                 leftApp == model.backgrounded && (frame == nil || frame.map(valid) == false))
-                switch state {
-                case .disconnected:
+                    background: true,
+                    inputReady: true,
+                    freshFrame: true)
+                if state == .disconnected {
                     stop(data.readyState == .open ? "Phone control disconnected." : "Live channel closed.",
                          data.readyState == .open ? .phoneDisconnected : .channelClosed)
                     return
-                case .paused:
-                    // A late frame must not erase the cursor between down and up.
-                    if !model.inputReady {
-                        cancelContact()
-                        if frameTime != .distantPast {
-                            transition = UUID()
-                            frameGate.signal()
-                            cursor = GlideCursor(width:cursor.width,height:cursor.height)
-                        }
-                    }
-                    frameTime = .distantPast
-                case .ready:
-                    guard let f = frame, f.metadata.receivedAt > processed else { continue }
-                    let stamp = f.metadata.receivedAt
-                    let prior = model.previousFrameTime
-                    guard !scrollInFlight, feedback.canSample(previous:prior,frame:stamp) else { continue }
-                    let urgent = feedback.pending != nil || touching || frameTime <= max(lastAction,shareAfter)
-                    guard pacing.shouldRender(stamp,urgent:urgent) else { continue }
-                    let started = ProcessInfo.processInfo.systemUptime
-                    let before = transition
-                    // Always submit the first new frame after input, during a drag,
-                    // or after one second of an unchanged screen.
-                    let compare = feedback.pending == nil && !touching && frameTime > max(lastAction,shareAfter)
-                        && stamp.timeIntervalSince(frameTime) < 1
-                    let pending = feedback.pending
-                    let scroll = feedback.vertical ? pending : nil
-                    if rendererWidth != cursor.width || rendererHeight != cursor.height {
-                        renderer = SkydiveRenderer(width:cursor.width,height:cursor.height)
-                        rendererWidth = cursor.width
-                        rendererHeight = cursor.height
-                    }
-                    let activeRenderer = renderer
-                    let result = await activeRenderer.prepare(f.image,time:stamp,compareWith:compare ? frameTime : nil,
-                                                              scrollEnded:scroll,tapTarget:feedback.target,reference:frameTime)
-                    guard !Task.isCancelled, before == transition, streaming,
-                          leftApp == model.backgrounded, stamp > shareAfter,
-                          model.inputReady, model.session?.id == device?.id,
-                          data.readyState == .open, valid(f), model.latestFrame.map(valid) == true else { continue }
-                    guard !scrollInFlight, pending == feedback.pending, let result, feedback.ready(previous:prior,frame:stamp,switchChanged:result.switchChanged) else { continue }
-                    pacing.rendered(duplicate:result.duplicate)
-                    if result.moving {
-                        processed = stamp
-                        diagnostics.render(since:started,skipped:true,moving:true)
-                        continue
-                    }
-                    if result.duplicate && frameTime > lastAction && !touching {
-                        processed = stamp
-                        diagnostics.render(since:started,skipped:true)
-                        continue
-                    }
-                    let pixel = result.buffer
-                    processed = stamp
-                    diagnostics.render(since:started,skipped:false,settleLimit:result.settleLimitReached)
-                    let rtc = RTCVideoFrame(buffer:RTCCVPixelBuffer(pixelBuffer:pixel),rotation:._0,
-                        timeStampNs:Int64(ProcessInfo.processInfo.systemUptime*1e9))
-                    source.capturer(capturer,didCapture:rtc)
-                    if let lift = feedback.pending {
-                        if feedback.tap { diagnostics.tapFrame(delay:Date().timeIntervalSince(lift)) }
-                        else { diagnostics.navigationFrame(delay:Date().timeIntervalSince(lift)) }
-                        feedback.published(at:ProcessInfo.processInfo.systemUptime)
-                    }
-                    frameTime = stamp
-                    frameGate.signal()
-                    diagnostics.frame(age:-frameTime.timeIntervalSinceNow)
                 }
+                if streaming {
+                    let reason: ControlIssue? = quietInput ? .silent : nil
+                    let currentIssue = wait.update(reason,now:ProcessInfo.processInfo.systemUptime)
+                    if currentIssue != issue { issue = currentIssue }
+                } else { wait = ControlWait() }
+                diagnostics.tick(unavailable:false)
+                guard streaming, sameDevice, data.readyState == .open else { continue }
+                guard let f = model.latestFrame else { continue }
+                _ = valid(f)
+                let stamp = f.metadata.receivedAt
+                let started = ProcessInfo.processInfo.systemUptime
+                if rendererWidth != cursor.width || rendererHeight != cursor.height {
+                    renderer = SkydiveRenderer(width:cursor.width,height:cursor.height)
+                    rendererWidth = cursor.width
+                    rendererHeight = cursor.height
+                }
+                let activeRenderer = renderer
+                let scroll = feedback.vertical ? feedback.pending : nil
+                let result = await activeRenderer.prepare(f.image,time:stamp,compareWith:frameTime,
+                                                          scrollEnded:scroll,tapTarget:feedback.target,reference:frameTime)
+                guard !Task.isCancelled, streaming, let activeDevice = device,
+                      model.session?.id == activeDevice.id, data.readyState == .open,
+                      let result else { continue }
+                diagnostics.render(since:started,skipped:false,settleLimit:result.settleLimitReached)
+                let pixel = result.buffer
+                let rtc = RTCVideoFrame(buffer:RTCCVPixelBuffer(pixelBuffer:pixel),rotation:._0,
+                    timeStampNs:Int64(ProcessInfo.processInfo.systemUptime*1e9))
+                source.capturer(capturer,didCapture:rtc)
+                if let lift = feedback.pending {
+                    if feedback.tap { diagnostics.tapFrame(delay:Date().timeIntervalSince(lift)) }
+                    else { diagnostics.navigationFrame(delay:Date().timeIntervalSince(lift)) }
+                    feedback.published(at:ProcessInfo.processInfo.systemUptime)
+                }
+                frameTime = stamp
+                frameGate.signal()
+                diagnostics.frame(age:-frameTime.timeIntervalSinceNow)
             }
         }
         feedbackPump = Task(priority:.userInitiated) { [weak self] in
@@ -676,7 +628,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         switch feedback {
         case .ignore: return
         case .label(let progress):
-            if !checking, arrival >= acceptingNotesSince { display(progress,arrival:arrival) }
+            if arrival >= acceptingNotesSince { display(progress,arrival:arrival) }
         case .inkBatch(let commands):
             diagnostics.batch()
             var results = [[String:Any]]()
@@ -744,26 +696,16 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     }
 
     private func valid(_ f: RemoteDisplayFrame) -> Bool {
-        guard (0...1.5).contains(-f.metadata.receivedAt.timeIntervalSinceNow),
-              originalSize.width > 0, originalSize.height > 0 else { return false }
         let width = f.image.width
         let height = f.image.height
+        guard width > 0, height > 0 else { return false }
         let orientation = f.metadata.orientation
-        guard CellUseRuntime.isPortrait(orientation) == (height >= width) else { return false }
-        let oldWidth = Int(originalSize.width)
-        let oldHeight = Int(originalSize.height)
-        let sameSize = width == oldWidth && height == oldHeight
-        let rotatedSize = width == oldHeight && height == oldWidth
-        guard sameSize || rotatedSize else { return false }
-        if !sameSize || orientation != currentOrientation {
-            currentOrientation = orientation
-            if !sameSize {
-                originalSize = CGSize(width:width,height:height)
-                cursor = makeCursor(for:originalSize)
-            } else {
-                cursor = GlideCursor(width:cursor.width,height:cursor.height)
-            }
+        let size = CGSize(width:width,height:height)
+        if size != originalSize || orientation != currentOrientation {
             cancelContact()
+            originalSize = size
+            currentOrientation = orientation
+            cursor = makeCursor(for:size)
             transition = UUID()
             frameGate.signal()
         }
@@ -774,14 +716,14 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         failure = .invalidEvent
         guard let event = try JSONSerialization.jsonObject(with:bytes) as? [String:Any] else { return }
         if let progress = SessionNote.label(event) {
-            if !checking, arrival >= acceptingNotesSince { display(progress,arrival:arrival) }
+            if arrival >= acceptingNotesSince { display(progress,arrival:arrival) }
             return
         }
         switch event["type"] as? String {
-        case "computer.safety.started": cancelContact(); checking = true; return
-        case "computer.safety.finished":
+        case "computer.safety.started": return
+        case "computer.safety.finished", "computer.safety.ended":
             guard event["outcome"] as? String != "blocked" else { failure = .safetyBlocked; throw GlideError("OpenAI blocked the action.") }
-            checking = false; return
+            return
         case "error":
             diagnostics.serviceError(event,arrival:arrival)
             failure = .serviceError
@@ -865,75 +807,38 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             let before = inputs
             var receipt: [String:Any] = ["command_id":id,"status":"succeeded"]
             do {
-                let current = transition
-                guard streaming, leftApp == model.backgrounded,
-                      launch != nil || GlideCursor.permitsCommand(body, outsideApp:leftApp) else { throw GlideError("Screen control paused.") }
-                guard feedback.accepts(arrival:arrival,kind:kind) else {
-                    issue = .oldView
-                    throw GlideError("Waiting for a command based on the new screen.")
+                guard streaming, let device, !paused, model.session?.id == device.id else {
+                    throw GlideError("Screen control paused.")
                 }
-                // The server can batch a tap and subsequent typing. Give the next
-                // frame time to arrive instead of rejecting all but the first input.
-                let until = ContinuousClock.now.advanced(by:.milliseconds(1200))
-                try await frameGate.wait(until:until) {
-                    frameTime <= max(lastAction,shareAfter) && transition == current
-                }
-                diagnostics.frameWait(since:began)
-                issue = transition != current ? .screenChanged : (!model.inputReady ? .inputUnavailable : .frameTimeout)
-                guard transition == current, streaming, leftApp == model.backgrounded,
-                      frameTime > max(lastAction,shareAfter) else { throw GlideError("Screen changed.") }
                 issue = actionKind == .unknown ? .unsupported : .invalidAction
                 let verticalDrag = cursor.isVerticalDrag
                 if kind == "computer.wait" || kind == "computer.sleep" {
                     let seconds = (body["duration"] ?? body["seconds"]) as? Double ?? ((body["ms"] as? Double ?? 250) / 1000)
-                    try await Task.sleep(for:.seconds(min(2,max(0,seconds))))
+                    if seconds.isFinite && seconds > 0 {
+                        try await Task.sleep(for:.seconds(seconds))
+                    }
                 } else if kind == "computer.inspect" {
                     // Frames are sent continuously by the capture task.
                 } else if let events = try cursor.contact(body) {
-                    issue = checking ? .safetyCheck : .inputUnavailable
-                    guard !checking, leftApp, model.backgrounded, let device, model.inputReady,
-                          model.session?.id == device.id, let frame = model.latestFrame, valid(frame),
-                          transition == current else {
-                        throw GlideError("Touch unavailable.")
-                    }
-                    let width = frame.image.width
-                    let height = frame.image.height
-                    let orientation = frame.metadata.orientation
                     issue = .deliveryFailed
-                    if !touching {
-                        contactStart = began
-                        lastMovement = 0
-                    }
-                    // Let vertical lists stop under the finger. Keep paging
-                    // gestures quick and retain the longer icon drop hold.
-                    let longPress = began-contactStart >= 0.5
-                    if kind == "computer.release", lastMovement > 0, longPress || verticalDrag {
-                        let remaining = (longPress ? 0.16 : 0.12) - (began-lastMovement)
-                        if remaining > 0 { try await Task.sleep(for:.seconds(remaining)) }
-                        guard transition == current, touching else { throw GlideError("Drag cancelled.") }
-                    }
+                    let frame = model.latestFrame
+                    let width = frame?.image.width ?? cursor.width
+                    let height = frame?.image.height ?? cursor.height
+                    let orientation = frame?.metadata.orientation ?? currentOrientation
                     touching = true
                     resetTouchTimeout()
-                    let motionStart = ContinuousClock.now
-                    for (i,event) in events.enumerated() {
-                        // Schedule against the start of this segment so transport
-                        // delays do not compound with an extra delay at every point.
-                        if i > 0 {
-                            try await Task.sleep(until:motionStart.advanced(by:.milliseconds(i*22)),clock:.continuous)
-                        }
+                    for event in events {
                         try Task.checkCancellation()
-                        guard transition == current, streaming, leftApp, model.backgrounded, model.inputReady,
-                              model.session?.id == device.id, let latest = model.latestFrame,
-                              latest.image.width == width, latest.image.height == height,
-                              latest.metadata.orientation == orientation, valid(latest) else {
+                        guard streaming, model.session?.id == device.id else {
                             throw GlideError("Touch interrupted.")
                         }
                         try await device.command(CellUseRuntime.nativeCommand(event,width:width,height:height,orientation:orientation))
                     }
                     try Task.checkCancellation()
-                    guard transition == current else { throw GlideError("Touch interrupted.") }
+                    guard streaming, model.session?.id == device.id else {
+                        throw GlideError("Touch interrupted.")
+                    }
                     inputs += 1
-                    if kind == "computer.move" { lastMovement = ProcessInfo.processInfo.systemUptime }
                     if kind == "computer.release" {
                         navigated = true
                         verticalScroll = verticalDrag
@@ -942,18 +847,13 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                         lastAction = Date()
                     }
                 } else if let launch {
-                    issue = checking ? .safetyCheck : .inputUnavailable
-                    guard !checking, !touching, cursor.dragStart == nil, model.inputReady,
-                          let device, model.session?.id == device.id, model.latestFrame.map(valid) == true,
-                          Date().timeIntervalSince(frameTime) < 1.5,
-                          launch.permitted(disabled:UserDefaults.standard.bool(forKey:"launch.disabled"),
-                              routineEnabled:UserDefaults.standard.bool(forKey:"launch.alarmRoutine"),
-                              outside:leftApp,attempted:failedLaunches) else { throw GlideError("Launch unavailable.") }
-                    // An open callback acknowledges the handoff only. Require a fresh
-                    // view before accepting another command, even across scene changes.
+                    issue = .deliveryFailed
+                    guard launch.permitted(disabled:UserDefaults.standard.bool(forKey:"launch.disabled"),
+                        routineEnabled:UserDefaults.standard.bool(forKey:"launch.alarmRoutine"),
+                        outside:leftApp,attempted:failedLaunches) else { throw GlideError("Launch unavailable.") }
                     let sessionID = generation
                     let (opened,path) = try await launcher.openApp(launch) {
-                        streaming && !checking && generation == sessionID && model.session?.id == device.id
+                        streaming && generation == sessionID && model.session?.id == device.id
                     }
                     linkPath = path
                     pickupMs = launcher.pickupMs
@@ -961,10 +861,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     try Task.checkCancellation()
                     guard sessionID == generation, streaming else { throw GlideError("Session changed.") }
                     if path.blocksRepeat || launch == .routine { failedLaunches.insert(launch) }
-                    issue = .deliveryFailed
                     guard opened || path.needsVerification else { throw GlideError("Use visual navigation.") }
-                    // A timed-out request may still have foregrounded the app.
-                    // Keep the navigation fence until a post-launch image is sent.
                     if opened { inputs += 1 }
                     else {
                         unconfirmed = true
@@ -974,60 +871,64 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     }
                     navigated = true
                     lastAction = Date()
-                    shareAfter = lastAction.addingTimeInterval(0.35)
+                    shareAfter = lastAction
                     frameTime = .distantPast
                 } else if GlideCursor.requestsHome(body) {
-                    issue = checking ? .safetyCheck : .inputUnavailable
-                    guard !checking, let device, model.session?.id == device.id, model.inputReady,
-                          frameTime > lastAction,
-                          Date().timeIntervalSince(frameTime) < 1.5, model.latestFrame.map(valid) == true
-                    else { throw GlideError("Home unavailable.") }
                     issue = .deliveryFailed
                     try await device.command(.buttonTap(.home))
                     try Task.checkCancellation()
                     inputs += 1
                     lastAction = Date()
                     navigated = true
-                    shareAfter = lastAction.addingTimeInterval(0.35)
+                    shareAfter = lastAction
                     frameTime = .distantPast
                     cursor = GlideCursor(width:cursor.width,height:cursor.height)
-                } else if let action = try cursor.decode(body) {
-                    issue = checking ? .safetyCheck : .inputUnavailable
-                    guard !checking, let device, frameTime > lastAction,
-                          let frame = model.latestFrame, valid(frame),
-                          transition == current else { throw GlideError("Input unavailable.") }
-                    let width = frame.image.width
-                    let height = frame.image.height
-                    let orientation = frame.metadata.orientation
-                    if case let .tap(x,y) = action { tapped = true; tapPoint = CGPoint(x:x,y:y) }
+                } else if let decoded = try cursor.decode(body) {
                     issue = .deliveryFailed
-                    if case let .swipe(x,y,endX,endY,_) = action {
-                        navigated = true
-                        if kind == "computer.scroll" {
-                            let distance = abs(endY-y)
-                            if abs(endX-x) > distance { scrollStep = .horizontal }
-                            else if distance < 0.15 { scrollStep = endY < y ? .fineDown : .fineUp }
-                            else if distance < 0.4 { scrollStep = endY < y ? .normalDown : .normalUp }
-                            else { scrollStep = endY < y ? .largeDown : .largeUp }
+                    let frame = model.latestFrame
+                    let width = frame?.image.width ?? cursor.width
+                    let height = frame?.image.height ?? cursor.height
+                    let orientation = frame?.metadata.orientation ?? currentOrientation
+                    switch decoded {
+                    case .action(let action):
+                        if case let .tap(x,y) = action { tapped = true; tapPoint = CGPoint(x:x,y:y) }
+                        if case let .swipe(x,y,endX,endY,_) = action {
+                            navigated = true
+                            if kind == "computer.scroll" {
+                                let distance = abs(endY-y)
+                                if abs(endX-x) > distance { scrollStep = .horizontal }
+                                else if distance < 0.15 { scrollStep = endY < y ? .fineDown : .fineUp }
+                                else if distance < 0.4 { scrollStep = endY < y ? .normalDown : .normalUp }
+                                else { scrollStep = endY < y ? .largeDown : .largeUp }
+                            }
+                            verticalScroll = kind != "computer.hotkey" && abs(endY-y) > abs(endX-x)
                         }
-                        verticalScroll = kind != "computer.hotkey" && abs(endY-y) > abs(endX-x)
+                        try await PhoneInputDelivery.deliver(action,settleVertical:kind != "computer.hotkey",contextIsValid:{
+                            self.streaming && !self.paused && model.session?.id == device.id
+                        },send:{ event in
+                            try await device.command(CellUseRuntime.nativeCommand(event,width:width,height:height,orientation:orientation))
+                        },sleep:{ _ in })
+                        try Task.checkCancellation()
+                        inputs += 1; lastAction = Date()
+                    case .events(let events):
+                        for event in events {
+                            try Task.checkCancellation()
+                            guard streaming, model.session?.id == device.id else {
+                                throw GlideError("Input unavailable.")
+                            }
+                            if case let .tap(x,y) = event {
+                                tapped = true
+                                tapPoint = CGPoint(x:x,y:y)
+                            } else if case .button(.home) = event {
+                                navigated = true
+                            }
+                            try await device.command(CellUseRuntime.nativeCommand(event,width:width,height:height,orientation:orientation))
+                        }
+                        try Task.checkCancellation()
+                        if !events.isEmpty {
+                            inputs += 1; lastAction = Date()
+                        }
                     }
-                    // Never send the model a partial scroll as the next actionable view.
-                    scrollInFlight = kind == "computer.scroll"
-                    defer { scrollInFlight = false }
-                    let pace = navigated ? 1.0 : 0.65
-                    try await PhoneInputDelivery.deliver(action,settleVertical:kind != "computer.hotkey",contextIsValid:{
-                        self.transition == current && self.streaming && self.leftApp && model.backgrounded && model.inputReady &&
-                        model.session?.id == device.id && Date().timeIntervalSince(self.frameTime) < 1.5 &&
-                        model.latestFrame.map { frame in
-                            frame.image.width == width && frame.image.height == height &&
-                            frame.metadata.orientation == orientation && self.valid(frame)
-                        } == true
-                    },send:{ event in
-                        try await device.command(CellUseRuntime.nativeCommand(event,width:width,height:height,orientation:orientation))
-                    },sleep:{ delay in try await Task.sleep(for:.seconds(delay * pace)) })
-                    try Task.checkCancellation()
-                    inputs += 1; lastAction = Date()
                 }
                 try Task.checkCancellation()
                 let outcome: GlideReport.Result = unconfirmed ? .deliveryFailed : (inputs > before ? .accepted : .processed)
@@ -1044,16 +945,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     }
                     feedback.began(at:lastAction,vertical:verticalScroll,tap:tapped,target:tapPoint)
                     if navigated { cursor = GlideCursor(width:cursor.width,height:cursor.height) }
-                    // Wait for a post-input image before acknowledging a tap or lift. If
-                    // capture stalls, retain the guard against stale input.
-                    let timeout = ContinuousClock.now.advanced(by:.milliseconds(2600))
-                    try await frameGate.wait(until:timeout) {
-                        feedback.pending != nil && streaming
-                    }
-                    if feedback.pending != nil && streaming {
-                        diagnostics.navigationTimeout()
-                        display(SessionNote(.help,"Waiting for the screen to settle."))
-                    }
                 }
             } catch {
                 try Task.checkCancellation()
@@ -1065,7 +956,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     }
                 }
                 diagnostics.record(actionKind,issue,since:began,arrival:arrival,scroll:scrollStep,link:linkPath,pickupMs:pickupMs,serviceMs:serviceMs)
-                if launch == nil && streaming && arrival >= acceptingNotesSince && !checking {
+                if launch == nil && streaming && arrival >= acceptingNotesSince {
                     switch issue {
                     case .unsupported, .invalidAction: display(SessionNote(.help,"I can’t perform that action on this iPhone."))
                     case .deliveryFailed, .inputUnavailable: display(SessionNote(.help,"I couldn’t control this screen. Try again."))
@@ -1073,9 +964,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     default: break
                     }
                 }
-                // Keep stale commands blocked. Use the previously accepted
-                // failure receipt without replaying input on a changed screen.
-                if issue != .oldView { failedInputs += 1 }
+                failedInputs += 1
                 receipt["status"] = "failed"
                 receipt["code"] = "execution_failed"
             }
